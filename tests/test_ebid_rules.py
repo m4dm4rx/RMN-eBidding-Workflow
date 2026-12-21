@@ -259,7 +259,8 @@ class ReviewerR1(unittest.TestCase):
 
     def test_km_written_any_way_is_refused(self):
         for road in ["บ้านA-บ้านB กม.ที่ 2+500", "บ้านA-บ้านB ก.ม. 2+500", "บ้านA-บ้านB km 2+500",
-                     "บ้านA-บ้านB KM.2+500", "บ้านA-บ้านB กม 2+500", "บ้านA (กม.ที่ 33.90)", "บ้านA กิโลเมตรที่ 5"]:
+                     "บ้านA-บ้านB KM.2+500", "บ้านA-บ้านB กม 2+500", "บ้านA (กม.ที่ 33.90)", "บ้านA กิโลเมตรที่ 5",
+                     "บ้านA K.M. 2", "บ้านA กม.+2", "บ้านA ระยะ ๒ กม.", "บ้านA กม .2", "บ้านA กิโล 2"]:
             n = "แผนที่ [อบต.หนองแสง] สาย_%s 69119028747.pdf" % road
             self.assertTrue(any("กม." in p for p in R.check_filename(n)), road)
             with self.assertRaises(ValueError):
@@ -334,6 +335,87 @@ class ReviewerR1(unittest.TestCase):
         oi = " ".join(R.RULES["file_names"]["open_items"])
         for a in ["ศูนย์สร้างทางขอนแก่น", "โยธาจังหวัดมหาสารคาม", "โรงพยาบาลสุวรรณคูหา", "อบต.โพธิ์ชัย"]:
             self.assertIn(a, oi)
+
+
+class ReviewerR2(unittest.TestCase):
+    """Cases from REVIEWER round 2 (result-r2.md, mine/break_r2.py) and my own follow-up breaks."""
+    P = "69119028747"
+
+    def test_bad_numbers_stop(self):
+        P = self.P
+        for bid, budget, mid in [("nan", 5e6, 4.9e6), (float("nan"), 5e6, 4.9e6), (9e9, "nan", 4.9e6), (9e9, "inf", None),
+                                 (1, 5e6, float("-inf")), (True, 5e6, 4.9e6), (1e6, True, None), (5e6, -1, None),
+                                 (-5, 5e6, 4.9e6), (0, 5e6, 4.9e6), ("", 5e6, 4.9e6), ("1e6", 5e6, 4.9e6),
+                                 ("5.300.000", 5e6, 5.2e6), ("5,300,000 บาท", 5e6, 5.2e6), ([1], 5e6, 4.9e6), (1e6, " ", "")]:
+            r = R.price_check(P, bid, budget, mid, P)
+            self.assertEqual(r["level"], "stop", (bid, budget, mid))
+            self.assertTrue(r["reasons"])
+
+    def test_good_text_numbers(self):
+        P = self.P
+        self.assertEqual(R.price_check(P, "4,000,000.50", "5,000,000", "4,900,000", P)["level"], "ok")
+        self.assertEqual(R.price_check(P, "๔,๐๐๐,๐๐๐", "๕,๐๐๐,๐๐๐", "๔,๙๐๐,๐๐๐", P)["level"], "ok")
+        self.assertEqual(R.price_check(P, 1e6, 5e6, 4.9e6, " %s " % P)["level"], "ok")
+        self.assertEqual(R.price_check(int(P), 1e6, 5e6, 4.9e6, "๖๙๑๑๙๐๒๘๗๔๗")["level"], "ok")
+
+    def test_registration_must_be_a_registration_document(self):
+        c4 = {"id": "69119182039", "agency": "แขวงทางหลวงเลยที่ ๑", "entity": "ห้างหุ้นส่วน RMN",
+              "plant": "ศรีบุญเรือง (RMN)", "qual": "ประเภทที่ 4"}
+        m = "แผนที่ [ทล.เลย-1] สาย_ทล.2400 หนองหิน-เอราวัณ 69119182039.pdf"
+        missing = "ขาด: ใบทะเบียนประเภท 4"
+        for not_reg in ["หนังสือรับรองผลงาน งานประเภท 4 ทล.pdf", "หนังสือรับรองผลงาน [ เสริมผิว ] ทะเบียน ประเภท 4.pdf",
+                        "สัญญาจ้าง ประเภท 4.pdf", "บัญชีรายชื่อ ประเภท 4.pdf"]:
+            self.assertIn(missing, R.check_envelope(c4, [m, not_reg])["fail"], not_reg)
+        for reg in ["(กรมทางหลวง) - ประกาศประเภท 4 - เสริมผิว Hot Mixed Asphalt RMN.pdf",          # real Drive name
+                    "(กรมทางหลวง) - งานบำรุงประเภทที่ 4 งานเสริมผิวทางแบบ Hot Mixed Asphalt [ RMN ENTERPRISE ].pdf",  # real Drive name
+                    "ใบทะเบียน ทล. ประเภทที่ ๔.pdf"]:
+            self.assertNotIn(missing, R.check_envelope(c4, [m, reg])["fail"], reg)
+
+    def test_price_defaults_flagged_for_marx(self):
+        oi = " ".join(R.RULES["file_names"]["open_items"])
+        self.assertIn("equal to a limit", oi)
+        self.assertIn("no budget and no midPrice", oi)
+        self.assertNotIn("45+447-48+250", oi)  # decided by Marx 11:08, now a rule
+        c = R.RULES["price"]["ceiling"]
+        self.assertIn("awaiting Marx", c["equal_is_not_over_source"])
+        self.assertIn("awaiting Marx", c["both_missing_source"])
+        self.assertNotIn("REVIEWER", json.dumps(c, ensure_ascii=False))
+
+    def test_bad_cards_and_names_fail_loudly(self):
+        m = "แผนที่ [ทล.เลย-1] สาย_ทล.2400 หนองหิน-เอราวัณ 69119182039.pdf"
+        base = {"id": "69119182039", "agency": "แขวงทางหลวงเลยที่ ๑", "entity": "ห้างหุ้นส่วน RMN", "plant": "ศรีบุญเรือง (RMN)", "qual": ""}
+        self.assertTrue(R.check_envelope(dict(base, id=""), [m])["fail"])
+        self.assertEqual(R.check_envelope(dict(base, id=" 69119182039 ", qual=None), [m])["fail"], [])
+        r = R.check_envelope(dict(base, entity=""), [m])
+        self.assertTrue(any("บัตรไม่ครบ" in f for f in r["fail"]), r)
+        self.assertTrue(any("ว่าง" in f for f in R.check_envelope(base, [m, None])["fail"]))
+        self.assertTrue(R.check_filename("แผนที่ [ทล.เลย-1] สาย_ทล.2400\u00a069119182039.pdf"))
+        with self.assertRaises(ValueError):
+            R.map_filename("ทล.เลย-1", "ทล.2400\tx", "69119182039")
+        self.assertTrue(R.map_filename("ทล.เลย-1", "ทล.2400", 69119182039).endswith("69119182039.pdf"))
+
+    def test_impossible_dates_ignored(self):
+        self.assertIsNone(R.parse_doc_date("DBD @31-02-69.pdf"))
+        self.assertEqual(R.parse_doc_date("DBD @29-02-67.pdf"), (2567, 2, 29))  # 2024 is a leap year
+
+
+class Chainage(unittest.TestCase):
+    """Marx 2026-12-21 11:08 ตัดเลขระยะด้วย."""
+
+    def test_chainage_refused(self):
+        for road in ["ทล.2263 ทุ่งตาลเลียน-หนองแวง 45+447-48+250", "บ้านA 2+500", "บ้านA ๔๕+๔๔๗", "ทล.2038 ตอน 2 25 + 683"]:
+            n = "แผนที่ [ทล.หนองบัวลำภู] สาย_%s 69119122490.pdf" % road
+            self.assertTrue(any("เลขระยะ" in p for p in R.check_filename(n)), road)
+            with self.assertRaises(ValueError):
+                R.map_filename("ทล.หนองบัวลำภู", road, "69119122490")
+
+    def test_other_numbers_kept(self):
+        for road in ["บ้านโนนท่อน ม.11 (ไปบ้านโพธิ์)", "ซอยชุมพร 9 บ้านศรีวิไลชุมพร ม.2", "ทล.2038 ห้วยน้ำเงิน-เมืองใหม่",
+                     "มค.ถ 99-001 แยก ทล.202 บ้านหนองลุมพุก - บ้านสาวเอ้", "สน.4037 แยก ทล.2096-บ้านหว้าน ตอนที่ 2", "บ้านA หมู่ที่ 11", "ทล.2038 กมลาไสย-บ้านกมลา"]:
+            self.assertEqual(R.check_filename("แผนที่ [อบต.หนองแสง] สาย_%s 69119028747.pdf" % road), [], road)
+            R.map_filename("อบต.หนองแสง", road, "69119028747")
+        for n in DRIVE_LOAN_NAMES:
+            self.assertEqual(R.check_filename(n), [], n)
 
 
 if __name__ == "__main__":

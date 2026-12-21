@@ -8,6 +8,7 @@ never has to remember a rule.
 Pure standard library. Every check returns plain data (lists of problems),
 so callers decide whether to stop.
 """
+import datetime
 import json
 import os
 import re
@@ -28,7 +29,7 @@ RULES = load_rules()
 
 def thai_digits(s):
     """Thai digits -> Arabic digits (names and quals mix both)."""
-    return (s or "").translate(_THAI_DIGITS)
+    return ("" if s is None else str(s)).translate(_THAI_DIGITS)
 
 
 # ---------------------------------------------------------------- entities
@@ -124,6 +125,9 @@ def _check_parts(agency, road, project_id):
     pid = thai_digits(project_id)
     if not re.match(fn["project_id_regex"], pid):
         raise NameError_("เลขโครงการต้องเป็นตัวเลข 11 หลัก: %r" % project_id)
+    for part in (agency, road):
+        if part is not None and any(c in str(part) for c in "\t\r\n\u00a0\u200b"):
+            raise NameError_("มีอักขระพิเศษ (tab / ขึ้นบรรทัด / ช่องว่างพิเศษ): %r" % part)
     if not agency or "[" in agency or "]" in agency or agency != agency.strip():
         raise NameError_("ชื่อหน่วยงานว่าง มีวงเล็บเหลี่ยม หรือมีช่องว่างหัวท้าย: %r" % agency)
     if _is_old_agency_label(agency):
@@ -134,6 +138,8 @@ def _check_parts(agency, road, project_id):
         raise NameError_("สายทางว่าง")
     if re.search(fn["road_forbidden_regex"], thai_digits(road)):
         raise NameError_("สายทางต้องไม่มี กม. (มาร์คตัดสิน 21 ธ.ค.): %r" % road)
+    if re.search(fn["road_chainage_regex"], thai_digits(road)):
+        raise NameError_("สายทางต้องไม่มีเลขระยะ เช่น 45+447 (มาร์คตัดสิน 21 ธ.ค.): %r" % road)
     if road != road.strip():
         raise NameError_("สายทางมีช่องว่างหัวท้าย: %r" % road)
     for part in (agency, road):
@@ -182,6 +188,10 @@ def file_kind(name):
 def check_filename(name, project_id=None):
     """Problems (list of Thai strings) for a map or loan-letter name. [] = OK. Other files: []."""
     probs = []
+    if not isinstance(name, str) or not name.strip():
+        return ["ชื่อไฟล์ว่างหรือไม่ใช่ข้อความ"]
+    if any(c in name for c in "\t\r\n\u00a0\u200b"):
+        return ["ชื่อไฟล์มีอักขระพิเศษ (tab / ขึ้นบรรทัด / ช่องว่างพิเศษ)"]
     kind = file_kind(name)
     if kind == "other":
         return probs
@@ -209,6 +219,8 @@ def check_filename(name, project_id=None):
     road = m.group(2)
     if kind == "map" and any(w in road for w in RULES["file_names"]["road_forbidden_words_map"]):
         probs.append("ชื่อแผนที่ต้องไม่ระบุแพล้น/ผู้ให้ยืม")
+    if re.search(RULES["file_names"]["road_chainage_regex"], road):
+        probs.append("สายทางมีเลขระยะ (มาร์คตัดสิน 21 ธ.ค. ให้ตัดออก)")
     if re.search(RULES["file_names"]["road_forbidden_regex"], road):
         probs.append("สายทางมี กม. (มาร์คตัดสิน 21 ธ.ค. ให้ตัดออก)")
     if kind == "map" and road.endswith("ยืมแพล้น)"):
@@ -248,10 +260,19 @@ _PID_ANY = re.compile(r"(?<![0-9])(6[0-9]{10})(?![0-9])")
 
 def check_envelope(card, names):
     """Names of the files about to be uploaded -> {'fail': [...], 'warn': [...]}."""
-    pid = thai_digits(card["id"])
+    pid = thai_digits(card.get("id")).strip()
     fail, warn = [], []
-    tnames = [thai_digits(n) for n in names]
-    for key, label, rx in required_docs(card):
+    if not re.match(RULES["file_names"]["project_id_regex"], pid):
+        return {"fail": ["บัตรไม่มีเลขโครงการ 11 หลัก: %r" % card.get("id")], "warn": []}
+    bad = [n for n in names if not isinstance(n, str) or not n.strip()]
+    if bad:
+        fail.append("มีชื่อไฟล์ว่างหรือไม่ใช่ข้อความ %d รายการ" % len(bad))
+    tnames = [thai_digits(n) for n in names if isinstance(n, str) and n.strip()]
+    try:
+        reqs = required_docs(card)
+    except ValueError as e:
+        return {"fail": fail + ["บัตรไม่ครบ: %s" % e], "warn": warn}
+    for key, label, rx in reqs:
         if key in ("map", "loan_letter"):
             hits = [n for n in tnames if rx.search(n) and file_kind(n) == ("map" if key == "map" else "loan") and pid in n]
         else:
@@ -290,13 +311,28 @@ def bond_amount(budget):
     return round(budget * p["bond_rate"], 2) if budget > p["bond_threshold"] else 0
 
 
+_PLAIN_NUM = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
+
+
 def _num(x):
-    """Number or text like '5,300,000' -> float; None/'' -> None; anything else raises."""
-    if x is None or x == "":
+    """Plain positive number, or text like '5,300,000' / '๕,๓๐๐,๐๐๐' -> float.
+    None or blank -> None (not given). Raises ValueError for bool, NaN, inf, negative or any other text."""
+    if x is None:
         return None
+    if isinstance(x, bool):
+        raise ValueError("bool")
     if isinstance(x, (int, float)):
-        return float(x)
-    return float(thai_digits(str(x)).replace(",", "").strip())
+        v = float(x)
+    else:
+        t = thai_digits(str(x)).replace(",", "").strip()
+        if t == "":
+            return None
+        if not _PLAIN_NUM.match(t):
+            raise ValueError(t)
+        v = float(t)
+    if v != v or v in (float("inf"), float("-inf")) or v < 0:
+        raise ValueError(repr(x))
+    return v
 
 
 def price_check(card_id, bid, budget, mid_price, price_project_id):
@@ -304,12 +340,15 @@ def price_check(card_id, bid, budget, mid_price, price_project_id):
     A bid equal to a limit is not over it. No budget and no midPrice = ceiling unknown = stop."""
     if not price_project_id:
         return {"level": "stop", "reasons": ["ราคาไม่มีเลขโครงการกำกับ ห้ามจับคู่ตามลำดับข้อความ"]}
-    if thai_digits(str(price_project_id)) != thai_digits(str(card_id)):
+    if thai_digits(str(price_project_id)).strip() != thai_digits(str(card_id)).strip():
         return {"level": "stop", "reasons": ["ราคานี้เป็นของงาน %s ไม่ใช่ %s" % (price_project_id, card_id)]}
-    try:
-        bid, budget, mid_price = _num(bid), _num(budget), _num(mid_price)
-    except ValueError:
-        return {"level": "stop", "reasons": ["อ่านตัวเลขราคา/งบ/ราคากลางไม่ได้"]}
+    vals = {}
+    for label, x in (("ราคายื่น", bid), ("งบประมาณ", budget), ("ราคากลาง", mid_price)):
+        try:
+            vals[label] = _num(x)
+        except ValueError:
+            return {"level": "stop", "reasons": ["%s อ่านไม่ได้หรือไม่ใช่ตัวเลขบวก: %r" % (label, x)]}
+    bid, budget, mid_price = vals["ราคายื่น"], vals["งบประมาณ"], vals["ราคากลาง"]
     if bid is None or bid <= 0:
         return {"level": "stop", "reasons": ["ไม่มีราคายื่น"]}
     if not budget and not mid_price:
@@ -337,8 +376,11 @@ def parse_doc_date(name):
             y = int(y)
             if y < 2400:
                 y += 543
-        if 1 <= d <= 31 and 1 <= mo <= 12:
-            found = (y, mo, d)
+        try:
+            datetime.date(y - 543, mo, d)
+        except ValueError:
+            continue
+        found = (y, mo, d)
     return found
 
 

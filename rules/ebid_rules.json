@@ -92,7 +92,9 @@
     "project_id_regex": "^[0-9]{11}$",
     "map": "แผนที่ [{agency}] สาย_{road} {project_id}.pdf",
     "loan": "ใบยืมแพล้น [{agency}] สาย_{road} {project_id} ({lender} ให้ {borrower} ยืมแพล้น).pdf",
-    "road_forbidden_regex": "(?i)(?:กม|ก\\.\\s*ม|กิโลเมตร|km)\\.?\\s*(?:ที่)?\\s*[0-9๐-๙]",
+    "road_forbidden_regex": "(?i)(?:(?:กม|ก\\s*\\.\\s*ม|กิโลเมตร|กิโล|k\\s*\\.?\\s*m)\\s*\\.?\\s*(?:ที่)?\\s*[+0-9]|[0-9]\\s*(?:กม|กิโลเมตร|กิโล|km)(?![ก-๙a-z]))",
+    "road_chainage_regex": "(?<![0-9])[0-9]{1,4}\\s*\\+\\s*[0-9]{2,3}(?![0-9])",
+    "road_chainage_source": "Marx 2026-12-21 11:08 (ตัดเลขระยะด้วย): chainage like 45+447-48+250 is cut even without the word กม.",
     "road_forbidden_words_map": ["แพล้น", "ยืม"],
     "old_agency_label_regex": ["^ขทช\\."],
     "forbidden_chars": "\\/:*?\"<>|",
@@ -102,6 +104,8 @@
       "short label needed from Marx (agencies outside the table, FY2569-2570 seed): ศูนย์สร้างทางขอนแก่น, โยธาจังหวัดมหาสารคาม, โรงพยาบาลสุวรรณคูหา, อบต.โพธิ์ชัย (seed stores it already short; full e-GP name not recorded)",
       "seed data oddity: agency field 'เทศบาลเมืองกระนวน หมู่ที่ 1' / 'หมู่ที่ 11' carries a village number; short label would become 'ทม.กระนวน หมู่ที่ 1'",
       "no absolute age limit for DBD/รง.4 yet: only 'newest among candidates' (TOR rule on DBD age not confirmed)",
+      "price rule awaiting Marx: a bid exactly equal to a limit counts as NOT over it (commissioner default)",
+      "price rule awaiting Marx: no budget and no midPrice -> stop (commissioner default)",
       "submission record names (รายละเอียดการยื่น_ / ใบเสนอราคา_ / ใบเสนอราคาสำเร็จ_): file_tag [หจก RMN] vs [ RMN ] drift — not decided"
     ]
   },
@@ -110,7 +114,7 @@
     "map": {"always": true, "file_regex": "^แผนที่ "},
     "loan_letter": {"when": "plant_owner != entity", "file_regex": "^ใบยืมแพล้น ", "lender_must_be": "plant owner short name", "borrower_must_be": "bidding entity short name"},
     "agency_label_must_match_card": true,
-    "registration_type": {"qual_regex": "ประเภท(?:ที่)?\\s*([0-9]+)", "file_regex_template": "ประเภท(?:ที่)?\\s*{n}(?![0-9])"},
+    "registration_type": {"qual_regex": "ประเภท(?:ที่)?\\s*([0-9]+)", "file_regex_template": "^(?!.*ผลงาน)(?=.*(?:ทะเบียน|ประกาศ|บัตรประจำตัว|\\(กรมทางหลวง)).*ประเภท(?:ที่)?\\s*{n}(?![0-9])", "note": "file must be a registration document (ทะเบียน / ประกาศ / บัตรประจำตัว / issued by กรมทางหลวง…), never a work certificate (ผลงาน); real names 2026-12-21: (กรมทางหลวง) - ประกาศประเภท 4 - เสริมผิว Hot Mixed Asphalt RMN.pdf · (กรมทางหลวง) - งานบำรุงประเภทที่ 4 งานเสริมผิวทางแบบ Hot Mixed Asphalt [ RMN ENTERPRISE ].pdf"},
     "contractor_grade": {"qual_regex": "ชั้น(?:ที่)?\\s*([0-9]+)", "file_regex": "ใบทะเบียนผู้ประกอบการงานก่อสร้าง|ทะเบียนงานก่อสร้าง.*ชั้น|R0[0-9]{9}"},
     "recycling_registration": {"qual_regex": "Recycling", "qual_unless_regex": "ผลงาน", "file_regex": "(บัตรประจำตัว|ขึ้นทะเบียน|ประเภทงาน).*Recycling|Recycling.*(บัตรประจำตัว|ขึ้นทะเบียน)"},
     "financial_statement": {"qual_regex": "มูลค่าสุทธิ", "file_regex": "juristic_financial|งบการเงิน|งบแสดงฐานะ"},
@@ -126,9 +130,11 @@
       "warn_above": "midPrice",
       "price_must_carry_project_id": true,
       "equal_is_not_over": true,
-      "equal_is_not_over_source": "REVIEWER r1 default 2026-12-21; Marx may change",
+      "equal_is_not_over_source": "commissioner default 2026-12-21, awaiting Marx confirmation (open_items)",
       "both_missing": "stop",
-      "both_missing_note": "no budget and no midPrice = ceiling unknown -> stop (REVIEWER r1)",
+      "both_missing_source": "commissioner default 2026-12-21, awaiting Marx confirmation (open_items): no budget and no midPrice = ceiling unknown -> stop",
+      "invalid_number": "stop",
+      "invalid_number_note": "NaN, inf, true/false, negative, zero bid, or text that is not a plain number -> stop with a reason; empty / missing budget or midPrice = not given",
       "midprice_missing_with_budget": "warn"
     }
   },
