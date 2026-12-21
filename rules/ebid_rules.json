@@ -25,7 +25,7 @@
     },
     "RAKDEE": {
       "legal_name": "ห้างหุ้นส่วนจำกัด รักดี การโยธา",
-      "legal_name_note": "Spelling with a space follows fee-payment skill line 47 (DBD). plant-loan-letter/make_letter.py writes รักดีการโยธา without space — confirm against the DBD before going live.",
+      "legal_name_note": "UNRESOLVED: fee-payment skill line 47 says DBD spells it with a space; e-GP role list (manual f52e2cadf4aa) and make_letter.py write รักดีการโยธา without space. Open the real DBD and decide before going live.",
       "short": "รักดี",
       "file_tag": "[หจก RAKDEE]",
       "holds_grade": false,
