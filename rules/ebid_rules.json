@@ -78,7 +78,7 @@
       {"full_regex": "^เทศบาลตำบล\\s*(.+)$", "short": "ทต.{1}"},
       {"full_regex": "^เทศบาลเมือง\\s*(.+)$", "short": "ทม.{1}"},
       {"full_regex": "^เทศบาลนคร\\s*(.+)$", "short": "ทน.{1}"},
-      {"full_regex": "^แขวงทางหลวงชนบท\\s*(.+)$", "short": "ขทช.{1}"},
+      {"full_regex": "^แขวงทางหลวงชนบท\\s*(.+)$", "short": "ทช.{1}"},
       {"full_regex": "^แขวงทางหลวง\\s*(.+?)ที่\\s*([0-9]+)\\s*\\((.+)\\)$", "short": "ทล.{1}-{2} {3}"},
       {"full_regex": "^แขวงทางหลวง\\s*(.+?)ที่\\s*([0-9]+)$", "short": "ทล.{1}-{2}"},
       {"full_regex": "^แขวงทางหลวง\\s*(.+)$", "short": "ทล.{1}"},
@@ -87,7 +87,7 @@
       {"full_regex": "^กรมทางหลวงชนบท$", "short": "ทช."},
       {"full_regex": "^กรมทางหลวง$", "short": "ทล."}
     ],
-    "agency_abbrev_note": "แขวงทางหลวงชนบท = ขทช. (Drive has both ขทช. and ทช. for it; ANALYST picked ขทช. 2026-12-21, change here if Marx prefers ทช.). Names not in the table are kept as written and flagged.",
+    "agency_abbrev_note": "แขวงทางหลวงชนบท = ทช. (Marx 2026-12-21 10:57 เปลี่ยนเป็น ทช.). Names not in the table are kept as written and flagged.",
     "agency_long_words": ["องค์การบริหารส่วน", "เทศบาล", "แขวงทางหลวง", "สำนักงานทางหลวง", "กรมทางหลวง"],
     "project_id_regex": "^[0-9]{11}$",
     "map": "แผนที่ [{agency}] สาย_{road} {project_id}.pdf",
