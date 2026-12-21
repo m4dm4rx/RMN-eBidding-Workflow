@@ -70,6 +70,8 @@
 
   "file_names": {
     "max_bytes_utf8": 255,
+    "agency_name_form": null,
+    "agency_name_form_note": "OPEN — Marx to decide full vs short (ANALYST recommends short via one fixed abbreviation table). Until decided, map/loan names take the agency label as given.",
     "project_id_regex": "^[0-9]{11}$",
     "map": "แผนที่ [{agency}] สาย_{road} {project_id}.pdf",
     "loan": "ใบยืมแพล้น [{agency}] สาย_{road} {project_id} ({lender} ให้ {borrower} ยืมแพล้น).pdf",
