@@ -106,7 +106,12 @@ def agency_short(full):
 
 
 def _is_long_agency(label):
-    return any(label.startswith(w) for w in RULES["file_names"]["agency_long_words"])
+    t = (label or "").strip()
+    return any(t.startswith(w) for w in RULES["file_names"]["agency_long_words"])
+
+
+def _is_old_agency_label(label):
+    return any(re.match(p, (label or "").strip()) for p in RULES["file_names"]["old_agency_label_regex"])
 
 
 # -------------------------------------------------------------- file names
@@ -119,14 +124,18 @@ def _check_parts(agency, road, project_id):
     pid = thai_digits(project_id)
     if not re.match(fn["project_id_regex"], pid):
         raise NameError_("เลขโครงการต้องเป็นตัวเลข 11 หลัก: %r" % project_id)
-    if not agency or "[" in agency or "]" in agency:
-        raise NameError_("ชื่อหน่วยงานว่างหรือมีวงเล็บเหลี่ยม: %r" % agency)
+    if not agency or "[" in agency or "]" in agency or agency != agency.strip():
+        raise NameError_("ชื่อหน่วยงานว่าง มีวงเล็บเหลี่ยม หรือมีช่องว่างหัวท้าย: %r" % agency)
+    if _is_old_agency_label(agency):
+        raise NameError_("ป้ายหน่วยงานแบบเก่า: %r" % agency)
     if _is_long_agency(agency):
         raise NameError_("ใช้ชื่อหน่วยงานแบบย่อ (มาร์คตัดสิน 21 ธ.ค.) เช่น %s: %r" % (agency_short(agency)[0], agency))
     if not road:
         raise NameError_("สายทางว่าง")
     if re.search(fn["road_forbidden_regex"], thai_digits(road)):
         raise NameError_("สายทางต้องไม่มี กม. (มาร์คตัดสิน 21 ธ.ค.): %r" % road)
+    if road != road.strip():
+        raise NameError_("สายทางมีช่องว่างหัวท้าย: %r" % road)
     for part in (agency, road):
         if any(c in part for c in fn["forbidden_chars"]):
             raise NameError_("มีอักขระที่ใช้ในชื่อไฟล์ไม่ได้: %r" % part)
@@ -142,6 +151,8 @@ def _check_length(name):
 
 def map_filename(agency, road, project_id):
     pid = _check_parts(agency, road, project_id)
+    if any(w in road for w in RULES["file_names"]["road_forbidden_words_map"]):
+        raise NameError_("ชื่อแผนที่ต้องไม่ระบุแพล้น/ผู้ให้ยืม: %r" % road)
     return _check_length(RULES["file_names"]["map"].format(agency=agency, road=road, project_id=pid))
 
 
@@ -188,9 +199,16 @@ def check_filename(name, project_id=None):
         else:
             probs.append("ไม่ตรงรูปแบบ: %s" % RULES["file_names"][kind])
         return probs
-    if _is_long_agency(m.group(1)):
+    label = m.group(1)
+    if label != label.strip():
+        probs.append("ป้ายหน่วยงานมีช่องว่างหัวท้าย")
+    if _is_long_agency(label):
         probs.append("ชื่อหน่วยงานต้องเป็นแบบย่อ (มาร์คตัดสิน 21 ธ.ค.)")
+    if _is_old_agency_label(label):
+        probs.append("ป้ายหน่วยงานแบบเก่า (แขวงทางหลวงชนบทใช้ ทช. ตามมาร์ค 21 ธ.ค.)")
     road = m.group(2)
+    if kind == "map" and any(w in road for w in RULES["file_names"]["road_forbidden_words_map"]):
+        probs.append("ชื่อแผนที่ต้องไม่ระบุแพล้น/ผู้ให้ยืม")
     if re.search(RULES["file_names"]["road_forbidden_regex"], road):
         probs.append("สายทางมี กม. (มาร์คตัดสิน 21 ธ.ค. ให้ตัดออก)")
     if kind == "map" and road.endswith("ยืมแพล้น)"):
@@ -240,10 +258,26 @@ def check_envelope(card, names):
             hits = [n for n in tnames if rx.search(n)]
         if not hits:
             fail.append("ขาด: %s" % label)
+    want_label = agency_short(card.get("agency"))[0] if card.get("agency") else None
+    if not want_label:
+        fail.append("บัตรไม่มีชื่อหน่วยงาน จึงตรวจว่าแผนที่/ใบยืมเป็นของหน่วยงานนี้ไม่ได้")
+    want_lender = lender_short(card.get("plant"))
+    ek = normalize_entity(card.get("entity"))
+    want_borrower = entity(ek)["short"] if ek else None
     for n in tnames:
         kind = file_kind(n)
         for p in check_filename(n, pid if kind in ("map", "loan") else None):
             fail.append("%s — %s" % (n, p))
+        mm = (_MAP_RE if kind == "map" else _LOAN_RE).match(n) if kind in ("map", "loan") else None
+        if mm and want_label and mm.group(1).strip() != want_label:
+            fail.append("%s — หน่วยงานในชื่อ [%s] ไม่ใช่ของงานนี้ [%s] (เลขโครงการอาจซ้ำข้ามหน่วยงาน)" % (n, mm.group(1), want_label))
+        if mm and kind == "loan":
+            if want_lender is None:
+                warn.append("%s — แพล้นไม่อยู่ในรายการ ตรวจผู้ให้ยืมไม่ได้ ดูด้วยตา" % n)
+            elif mm.group(4) != want_lender:
+                fail.append("%s — ผู้ให้ยืม %s ไม่ใช่เจ้าของแพล้นของงานนี้ (%s)" % (n, mm.group(4), want_lender))
+            if want_borrower and mm.group(5) != want_borrower:
+                fail.append("%s — ผู้ยืม %s ไม่ใช่ห้างผู้ยื่น (%s)" % (n, mm.group(5), want_borrower))
         for other in set(_PID_ANY.findall(n)) - {pid}:
             msg = "%s — มีเลขโครงการ %s ไม่ใช่ %s" % (n, other, pid)
             (fail if kind in RULES["required_docs"]["foreign_project_id"]["kinds_fail"] else warn).append(msg)
@@ -256,24 +290,38 @@ def bond_amount(budget):
     return round(budget * p["bond_rate"], 2) if budget > p["bond_threshold"] else 0
 
 
+def _num(x):
+    """Number or text like '5,300,000' -> float; None/'' -> None; anything else raises."""
+    if x is None or x == "":
+        return None
+    if isinstance(x, (int, float)):
+        return float(x)
+    return float(thai_digits(str(x)).replace(",", "").strip())
+
+
 def price_check(card_id, bid, budget, mid_price, price_project_id):
-    """level: ok | warn | stop. Price must come with its own project number (never by order)."""
-    reasons = []
-    level = "ok"
+    """level: ok | warn | stop. Price must come with its own project number (never by order).
+    A bid equal to a limit is not over it. No budget and no midPrice = ceiling unknown = stop."""
     if not price_project_id:
         return {"level": "stop", "reasons": ["ราคาไม่มีเลขโครงการกำกับ ห้ามจับคู่ตามลำดับข้อความ"]}
-    if thai_digits(price_project_id) != thai_digits(card_id):
+    if thai_digits(str(price_project_id)) != thai_digits(str(card_id)):
         return {"level": "stop", "reasons": ["ราคานี้เป็นของงาน %s ไม่ใช่ %s" % (price_project_id, card_id)]}
+    try:
+        bid, budget, mid_price = _num(bid), _num(budget), _num(mid_price)
+    except ValueError:
+        return {"level": "stop", "reasons": ["อ่านตัวเลขราคา/งบ/ราคากลางไม่ได้"]}
+    if bid is None or bid <= 0:
+        return {"level": "stop", "reasons": ["ไม่มีราคายื่น"]}
+    if not budget and not mid_price:
+        return {"level": "stop", "reasons": ["ไม่มีทั้งงบและราคากลาง จึงไม่รู้เพดาน ห้ามยื่นจนมาร์คยืนยัน"]}
     ceiling = max(budget or 0, mid_price or 0)
-    if ceiling and bid > ceiling:
+    if bid > ceiling:
         return {"level": "stop", "reasons": ["ราคา %s เกิน max(งบ, ราคากลาง) = %s ต้องให้มาร์คพิมพ์ยืนยัน" % (bid, ceiling)]}
     if mid_price and bid > mid_price:
-        level = "warn"
-        reasons.append("ราคา %s เกินราคากลาง %s (ไม่เกินงบ) ต้องให้มาร์ครับทราบ" % (bid, mid_price))
+        return {"level": "warn", "reasons": ["ราคา %s เกินราคากลาง %s (ไม่เกินงบ) ต้องให้มาร์ครับทราบ" % (bid, mid_price)]}
     if not mid_price:
-        level = "warn" if level == "ok" else level
-        reasons.append("ยังไม่มีราคากลางจากหน้า e-GP")
-    return {"level": level, "reasons": reasons}
+        return {"level": "warn", "reasons": ["ยังไม่มีราคากลางจากหน้า e-GP"]}
+    return {"level": "ok", "reasons": []}
 
 
 # ----------------------------------------------------------- company docs

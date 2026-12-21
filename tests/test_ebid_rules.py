@@ -32,7 +32,7 @@ DRIVE_LOAN_NAMES = [
     "ใบยืมแพล้น [ทช.อุดรธานี] สาย_อด.1093 แยก ทล.2-บ้านทมนางาม 69109356530 (เอส.เอ็ม.ซี. ให้ RMN ยืมแพล้น).pdf",
 ]
 
-SEQ88_CARD = {"id": "69119028747", "entity": "ห้างหุ้นส่วน RMN", "plant": "สารคาม (รักดี · ยืม)",
+SEQ88_CARD = {"id": "69119028747", "agency": "องค์การบริหารส่วนตำบลหนองแสง", "entity": "ห้างหุ้นส่วน RMN", "plant": "สารคาม (รักดี · ยืม)",
               "qual": "ชั้น 6 ก่อสร้างทาง (กรมบัญชีกลาง) / ผลงานประเภทเดียวกัน ≥ 3,241,000"}
 SEQ88_MAP = "แผนที่ [อบต.หนองแสง] สาย_บ้านโนนท่อน ม.11 (ไปบ้านโพธิ์) 69119028747.pdf"
 SEQ88_LOAN = "ใบยืมแพล้น [อบต.หนองแสง] สาย_บ้านโนนท่อน ม.11 (ไปบ้านโพธิ์) 69119028747 (รักดี ให้ RMN ยืมแพล้น).pdf"
@@ -145,7 +145,7 @@ class Envelope(unittest.TestCase):
         self.assertIn("ขาด: ใบยืมแพล้นของงานนี้", r["fail"])
 
     def test_case_F_registration_type_with_thi(self):
-        card = {"id": "69119182039", "entity": "ห้างหุ้นส่วน RMN", "plant": "ศรีบุญเรือง (RMN)",
+        card = {"id": "69119182039", "agency": "แขวงทางหลวงเลยที่ ๑", "entity": "ห้างหุ้นส่วน RMN", "plant": "ศรีบุญเรือง (RMN)",
                 "qual": "ทล. / งานบำรุงทาง ประเภทที่ 4"}
         m = "แผนที่ [ทล.เลย-1] สาย_ทล.2400 หนองหิน-เอราวัณ 69119182039.pdf"
         r = R.check_envelope(card, [m])
@@ -154,7 +154,7 @@ class Envelope(unittest.TestCase):
         self.assertNotIn("ขาด: ใบทะเบียนประเภท 4", r2["fail"])
 
     def test_financial_statement_required_by_qual(self):
-        card = {"id": "69119549526", "entity": "หจก.รักดี การโยธา", "plant": "สารคาม (รักดี)",
+        card = {"id": "69119549526", "agency": "องค์การบริหารส่วนตำบลหนองจิก", "entity": "หจก.รักดี การโยธา", "plant": "สารคาม (รักดี)",
                 "qual": "ผลงานประเภทเดียวกัน ≥ 1,525,000 สัญญาเดียว / มูลค่าสุทธิกิจการเป็นบวก"}
         m = "แผนที่ [อบต.หนองจิก] สาย_มค.ถ.114-01 บ้านเหล่าโพธิ์ - บ้านหนองจิก 69119549526.pdf"
         r = R.check_envelope(card, [m])
@@ -252,6 +252,88 @@ class Dates(unittest.TestCase):
         self.assertTrue(R.check_letter_date("21 ธันวาคม 2026"))
         self.assertEqual(R.check_letter_date("21 ธันวาคม 2569"), [])
         self.assertEqual(R.check_letter_date("๒๑ ธันวาคม ๒๕๖๙"), [])
+
+
+class ReviewerR1(unittest.TestCase):
+    """Cases from REVIEWER round 1 (checks/ebid-rules-v1-20261221/result-r1.md, mine/break_r1.py)."""
+
+    def test_km_written_any_way_is_refused(self):
+        for road in ["บ้านA-บ้านB กม.ที่ 2+500", "บ้านA-บ้านB ก.ม. 2+500", "บ้านA-บ้านB km 2+500",
+                     "บ้านA-บ้านB KM.2+500", "บ้านA-บ้านB กม 2+500", "บ้านA (กม.ที่ 33.90)", "บ้านA กิโลเมตรที่ 5"]:
+            n = "แผนที่ [อบต.หนองแสง] สาย_%s 69119028747.pdf" % road
+            self.assertTrue(any("กม." in p for p in R.check_filename(n)), road)
+            with self.assertRaises(ValueError):
+                R.map_filename("อบต.หนองแสง", road, "69119028747")
+        # words that only start with กม are fine
+        self.assertEqual(R.check_filename("แผนที่ [อบต.หนองแสง] สาย_บ้านกมลา 69119028747.pdf"), [])
+
+    def test_price_both_missing_stops(self):
+        self.assertEqual(R.price_check("69119028747", 99999999, None, None, "69119028747")["level"], "stop")
+
+    def test_price_equal_is_not_over(self):
+        P = "69119028747"
+        self.assertEqual(R.price_check(P, 4900000, 5000000, 4900000, P)["level"], "ok")    # = midPrice
+        self.assertEqual(R.price_check(P, 5000000, 5000000, 4900000, P)["level"], "warn")  # = max, > mid
+        self.assertEqual(R.price_check(P, 5000001, 5000000, 4900000, P)["level"], "stop")
+        self.assertEqual(R.price_check(P, 5000000, 5000000, None, P)["level"], "warn")     # = budget, no mid
+
+    def test_price_as_text(self):
+        P = "69119028747"
+        self.assertEqual(R.price_check(P, "5,300,000", 5000000, 5200000, P)["level"], "stop")
+        self.assertEqual(R.price_check(P, "abc", 5000000, 5200000, P)["level"], "stop")
+
+    def test_duplicate_project_number_other_agency_fails(self):
+        card = {"id": "69049338399", "agency": "องค์การบริหารส่วนตำบลดอนงัว", "entity": "หจก.รักดี การโยธา",
+                "plant": "สารคาม (รักดี)", "qual": ""}
+        r = R.check_envelope(card, ["แผนที่ [ทต.นาคำไฮ] สาย_ถนนของงานอื่น 69049338399.pdf"])
+        self.assertTrue(any("ไม่ใช่ของงานนี้" in f for f in r["fail"]), r)
+        r2 = R.check_envelope(card, ["แผนที่ [อบต.ดอนงัว] สาย_ถนนของงานนี้ 69049338399.pdf"])
+        self.assertEqual(r2["fail"], [])
+
+    def test_card_without_agency_fails(self):
+        card = dict(SEQ88_CARD); del card["agency"]
+        r = R.check_envelope(card, SEQ88_BASE + [SEQ88_MAP, SEQ88_LOAN])
+        self.assertTrue(any("ไม่มีชื่อหน่วยงาน" in f for f in r["fail"]))
+
+    def test_wrong_lender_or_borrower_fails(self):
+        bad_lender = SEQ88_LOAN.replace("(รักดี ให้ RMN", "(มนตรี ให้ RMN")
+        r = R.check_envelope(SEQ88_CARD, SEQ88_BASE + [SEQ88_MAP, bad_lender])
+        self.assertTrue(any("ผู้ให้ยืม มนตรี" in f for f in r["fail"]), r)
+        bad_borrower = SEQ88_LOAN.replace("ให้ RMN ยืม", "ให้ ตักสิลา ยืม")
+        r2 = R.check_envelope(SEQ88_CARD, SEQ88_BASE + [SEQ88_MAP, bad_borrower])
+        self.assertTrue(any("ผู้ยืม ตักสิลา" in f for f in r2["fail"]), r2)
+
+    def test_jv_borrower(self):
+        card = {"id": "69119122495", "agency": "แขวงทางหลวงหนองบัวลำภู", "entity": "กิจการร่วมค้า รักษ์ไมตรี การโยธา",
+                "plant": "ศรีบุญเรือง (RMN · ยืม)", "qual": ""}
+        names = ["แผนที่ [ทล.หนองบัวลำภู] สาย_ทล.210 นาคำไฮ-วังสำราญ 69119122495.pdf", DRIVE_LOAN_NAMES[1]]
+        self.assertEqual(R.check_envelope(card, names)["fail"], [])
+
+    def test_thai_digit_registration_type(self):
+        c4 = {"id": "69119182039", "agency": "แขวงทางหลวงเลยที่ ๑", "entity": "ห้างหุ้นส่วน RMN",
+              "plant": "ศรีบุญเรือง (RMN)", "qual": "ประเภทที่๔"}
+        m = "แผนที่ [ทล.เลย-1] สาย_ทล.2400 หนองหิน-เอราวัณ 69119182039.pdf"
+        self.assertIn("ขาด: ใบทะเบียนประเภท 4", R.check_envelope(c4, [m])["fail"])
+        self.assertIn("ขาด: ใบทะเบียนประเภท 4", R.check_envelope(c4, [m, "ใบทะเบียน ประเภท ๑๔.pdf"])["fail"])
+        # a type-4 file written with Thai digits IS the right document
+        self.assertNotIn("ขาด: ใบทะเบียนประเภท 4", R.check_envelope(c4, [m, "ใบทะเบียน ทล. ประเภทที่ ๔.pdf"])["fail"])
+
+    def test_old_khthch_label_refused(self):
+        n = "แผนที่ [ขทช.มหาสารคาม] สาย_มค.2005 แยก ทล.23-บ้านลาด 69109327164.pdf"
+        self.assertTrue(any("แบบเก่า" in p for p in R.check_filename(n)))
+        with self.assertRaises(ValueError):
+            R.map_filename("ขทช.มหาสารคาม", "มค.2005", "69109327164")
+
+    def test_spaces_and_hidden_lender(self):
+        self.assertTrue(R.check_filename("แผนที่ [ องค์การบริหารส่วนตำบลหนองแสง] สาย_บ้านโนนท่อน 69119028747.pdf"))
+        with self.assertRaises(ValueError):
+            R.map_filename(" องค์การบริหารส่วนตำบลหนองแสง", "บ้านโนนท่อน", "69119028747")
+        self.assertTrue(R.check_filename("แผนที่ [อบต.หนองแสง] สาย_บ้านโนนท่อน (แพล้นรักดี) 69119028747.pdf"))
+
+    def test_open_items_list_agencies_outside_table(self):
+        oi = " ".join(R.RULES["file_names"]["open_items"])
+        for a in ["ศูนย์สร้างทางขอนแก่น", "โยธาจังหวัดมหาสารคาม", "โรงพยาบาลสุวรรณคูหา", "อบต.โพธิ์ชัย"]:
+            self.assertIn(a, oi)
 
 
 if __name__ == "__main__":

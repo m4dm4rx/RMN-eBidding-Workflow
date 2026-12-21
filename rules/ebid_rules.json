@@ -87,23 +87,29 @@
       {"full_regex": "^กรมทางหลวงชนบท$", "short": "ทช."},
       {"full_regex": "^กรมทางหลวง$", "short": "ทล."}
     ],
-    "agency_abbrev_note": "แขวงทางหลวงชนบท = ทช. (Marx 2026-12-21 10:57 เปลี่ยนเป็น ทช.). Names not in the table are kept as written and flagged.",
+    "agency_abbrev_note": "แขวงทางหลวงชนบท = ทช. (Marx 2026-12-21 10:57 เปลี่ยนเป็น ทช.). สำนักงานทางหลวงชนบทจังหวัด X is the older name of the same provincial office, so it also maps to ทช.X. Labels [ขทช.…] are old and refused. Names not in the table are kept as written and listed in open_items.",
     "agency_long_words": ["องค์การบริหารส่วน", "เทศบาล", "แขวงทางหลวง", "สำนักงานทางหลวง", "กรมทางหลวง"],
     "project_id_regex": "^[0-9]{11}$",
     "map": "แผนที่ [{agency}] สาย_{road} {project_id}.pdf",
     "loan": "ใบยืมแพล้น [{agency}] สาย_{road} {project_id} ({lender} ให้ {borrower} ยืมแพล้น).pdf",
-    "road_forbidden_regex": "กม\\.?\\s*[0-9๐-๙]",
+    "road_forbidden_regex": "(?i)(?:กม|ก\\.\\s*ม|กิโลเมตร|km)\\.?\\s*(?:ที่)?\\s*[0-9๐-๙]",
+    "road_forbidden_words_map": ["แพล้น", "ยืม"],
+    "old_agency_label_regex": ["^ขทช\\."],
     "forbidden_chars": "\\/:*?\"<>|",
     "old_patterns": ["^แผนที่_", "^ใบยืมแพล้น_"],
     "open_items": [
       "fee-slip PDF pattern itself not yet written here (agency part = short, per agency_name_form)",
+      "short label needed from Marx (agencies outside the table, FY2569-2570 seed): ศูนย์สร้างทางขอนแก่น, โยธาจังหวัดมหาสารคาม, โรงพยาบาลสุวรรณคูหา, อบต.โพธิ์ชัย (seed stores it already short; full e-GP name not recorded)",
+      "seed data oddity: agency field 'เทศบาลเมืองกระนวน หมู่ที่ 1' / 'หมู่ที่ 11' carries a village number; short label would become 'ทม.กระนวน หมู่ที่ 1'",
+      "no absolute age limit for DBD/รง.4 yet: only 'newest among candidates' (TOR rule on DBD age not confirmed)",
       "submission record names (รายละเอียดการยื่น_ / ใบเสนอราคา_ / ใบเสนอราคาสำเร็จ_): file_tag [หจก RMN] vs [ RMN ] drift — not decided"
     ]
   },
 
   "required_docs": {
     "map": {"always": true, "file_regex": "^แผนที่ "},
-    "loan_letter": {"when": "plant_owner != entity", "file_regex": "^ใบยืมแพล้น "},
+    "loan_letter": {"when": "plant_owner != entity", "file_regex": "^ใบยืมแพล้น ", "lender_must_be": "plant owner short name", "borrower_must_be": "bidding entity short name"},
+    "agency_label_must_match_card": true,
     "registration_type": {"qual_regex": "ประเภท(?:ที่)?\\s*([0-9]+)", "file_regex_template": "ประเภท(?:ที่)?\\s*{n}(?![0-9])"},
     "contractor_grade": {"qual_regex": "ชั้น(?:ที่)?\\s*([0-9]+)", "file_regex": "ใบทะเบียนผู้ประกอบการงานก่อสร้าง|ทะเบียนงานก่อสร้าง.*ชั้น|R0[0-9]{9}"},
     "recycling_registration": {"qual_regex": "Recycling", "qual_unless_regex": "ผลงาน", "file_regex": "(บัตรประจำตัว|ขึ้นทะเบียน|ประเภทงาน).*Recycling|Recycling.*(บัตรประจำตัว|ขึ้นทะเบียน)"},
@@ -118,7 +124,12 @@
     "ceiling": {
       "stop_above": "max(budget, midPrice)",
       "warn_above": "midPrice",
-      "price_must_carry_project_id": true
+      "price_must_carry_project_id": true,
+      "equal_is_not_over": true,
+      "equal_is_not_over_source": "REVIEWER r1 default 2026-12-21; Marx may change",
+      "both_missing": "stop",
+      "both_missing_note": "no budget and no midPrice = ceiling unknown -> stop (REVIEWER r1)",
+      "midprice_missing_with_budget": "warn"
     }
   },
 
