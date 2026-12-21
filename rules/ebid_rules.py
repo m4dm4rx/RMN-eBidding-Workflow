@@ -1,0 +1,310 @@
+"""RMN e-Bidding central rules (DRAFT v1.0.0).
+
+One place for the rules that decide what goes into a bid envelope.
+Scripts (map, plant-loan letter, fee, envelope check, price check) and the
+bid-card checker read rules/ebid_rules.json through this module, so an agent
+never has to remember a rule.
+
+Pure standard library. Every check returns plain data (lists of problems),
+so callers decide whether to stop.
+"""
+import json
+import os
+import re
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+RULES_PATH = os.path.join(_HERE, "ebid_rules.json")
+
+_THAI_DIGITS = str.maketrans("๐๑๒๓๔๕๖๗๘๙", "0123456789")
+
+
+def load_rules(path=RULES_PATH):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+RULES = load_rules()
+
+
+def thai_digits(s):
+    """Thai digits -> Arabic digits (names and quals mix both)."""
+    return (s or "").translate(_THAI_DIGITS)
+
+
+# ---------------------------------------------------------------- entities
+def normalize_entity(raw):
+    """Seed/card entity text -> entity key (RMN, RAKDEE, TAKSILA, JV_RAKMAITRI) or None."""
+    t = (raw or "").strip()
+    if not t:
+        return None
+    for key, e in RULES["entities"].items():
+        if t == key or t == e["legal_name"] or t in e["aliases"]:
+            return key
+    return None
+
+
+def entity(key):
+    return RULES["entities"][key]
+
+
+# ------------------------------------------------------------------ plants
+def plant_owner(label):
+    """Plant label -> ('OURS', key) | ('THIRD', lender_short) | ('OTHER', label) | (None, None)."""
+    t = (label or "").strip()
+    if not t or t == "undefined":
+        return (None, None)
+    for tp in RULES["plants"]["third_party"]:
+        if any(k in t for k in tp["keywords"]):
+            return ("THIRD", tp["lender_short"])
+    for p in RULES["plants"]["ours"]:
+        if any(k in t for k in p["keywords"]):
+            return ("OURS", p["owner"])
+    return ("OTHER", t)
+
+
+def loan_letter_required(entity_raw, plant_label):
+    """True when the plant owner is not the bidding entity. Raises if the card is incomplete."""
+    ek = normalize_entity(entity_raw)
+    if ek is None:
+        raise ValueError("ไม่รู้จักห้างผู้ยื่น: %r" % entity_raw)
+    kind, owner = plant_owner(plant_label)
+    if kind is None:
+        raise ValueError("บัตรยังไม่มีแพล้น จึงบอกไม่ได้ว่าต้องมีใบยืมแพล้นหรือไม่")
+    if kind == "OURS":
+        return owner != ek
+    return True  # third party or unknown plant: always borrowed
+
+
+def lender_short(plant_label):
+    kind, owner = plant_owner(plant_label)
+    if kind == "OURS":
+        return entity(owner)["short"]
+    if kind == "THIRD":
+        return owner
+    return None
+
+
+def map_header_owner(plant_label, third_party_legal_name=None):
+    """Legal name for the map sentence 'จากโรงงานผสม Asphalt Concrete ของ …' (= plant owner)."""
+    kind, owner = plant_owner(plant_label)
+    if kind == "OURS":
+        return entity(owner)["legal_name"]
+    if third_party_legal_name:
+        return third_party_legal_name
+    raise ValueError("แพล้นของบุคคลภายนอก: ต้องส่งชื่อนิติบุคคลตาม DBD ของผู้ให้ยืมมาด้วย")
+
+
+# -------------------------------------------------------------- file names
+class NameError_(ValueError):
+    pass
+
+
+def _check_parts(agency, road, project_id):
+    fn = RULES["file_names"]
+    pid = thai_digits(project_id)
+    if not re.match(fn["project_id_regex"], pid):
+        raise NameError_("เลขโครงการต้องเป็นตัวเลข 11 หลัก: %r" % project_id)
+    if not agency or "[" in agency or "]" in agency:
+        raise NameError_("ชื่อหน่วยงานว่างหรือมีวงเล็บเหลี่ยม: %r" % agency)
+    if not road:
+        raise NameError_("สายทางว่าง")
+    if re.search(fn["road_forbidden_regex"], thai_digits(road)):
+        raise NameError_("สายทางต้องไม่มี กม. (มาร์คตัดสิน 21 ธ.ค.): %r" % road)
+    for part in (agency, road):
+        if any(c in part for c in fn["forbidden_chars"]):
+            raise NameError_("มีอักขระที่ใช้ในชื่อไฟล์ไม่ได้: %r" % part)
+    return pid
+
+
+def _check_length(name):
+    n = len(name.encode("utf-8"))
+    if n > RULES["file_names"]["max_bytes_utf8"]:
+        raise NameError_("ชื่อไฟล์ยาว %d byte เกิน %d" % (n, RULES["file_names"]["max_bytes_utf8"]))
+    return name
+
+
+def map_filename(agency, road, project_id):
+    pid = _check_parts(agency, road, project_id)
+    return _check_length(RULES["file_names"]["map"].format(agency=agency, road=road, project_id=pid))
+
+
+def loan_filename(agency, road, project_id, lender, borrower):
+    pid = _check_parts(agency, road, project_id)
+    if not lender or not borrower:
+        raise NameError_("ต้องระบุผู้ให้ยืมและผู้ยืม")
+    if lender == borrower:
+        raise NameError_("ผู้ให้ยืมกับผู้ยืมเป็นรายเดียวกัน: %r" % lender)
+    return _check_length(RULES["file_names"]["loan"].format(
+        agency=agency, road=road, project_id=pid, lender=lender, borrower=borrower))
+
+
+_MAP_RE = re.compile(r"^แผนที่ \[([^\]]+)\] สาย_(.+) ([0-9]{11})\.pdf$")
+_LOAN_RE = re.compile(r"^ใบยืมแพล้น \[([^\]]+)\] สาย_(.+) ([0-9]{11}) \((.+) ให้ (.+) ยืมแพล้น\)\.pdf$")
+
+
+def file_kind(name):
+    n = name.strip()
+    if n.startswith("แผนที่"):
+        return "map"
+    if n.startswith("ใบยืมแพล้น") or ("ยินยอม" in n and not n.startswith("แผนที่")):
+        return "loan"
+    return "other"
+
+
+def check_filename(name, project_id=None):
+    """Problems (list of Thai strings) for a map or loan-letter name. [] = OK. Other files: []."""
+    probs = []
+    kind = file_kind(name)
+    if kind == "other":
+        return probs
+    for pat in RULES["file_names"]["old_patterns"]:
+        if re.match(pat, name):
+            probs.append("ชื่อแบบเก่า (ก่อน 9 ธ.ค.) ใช้ไม่ได้")
+            return probs
+    if len(name.encode("utf-8")) > RULES["file_names"]["max_bytes_utf8"]:
+        probs.append("ชื่อยาวเกิน 255 byte")
+    rx = _MAP_RE if kind == "map" else _LOAN_RE
+    m = rx.match(thai_digits(name))
+    if not m:
+        if kind == "map" and name.endswith("ยืมแพล้น).pdf"):
+            probs.append("แผนที่ต้องไม่ต่อท้ายผู้ให้ยืม (มาร์คตัดสิน 21 ธ.ค.)")
+        else:
+            probs.append("ไม่ตรงรูปแบบ: %s" % RULES["file_names"][kind])
+        return probs
+    road = m.group(2)
+    if re.search(RULES["file_names"]["road_forbidden_regex"], road):
+        probs.append("สายทางมี กม. (มาร์คตัดสิน 21 ธ.ค. ให้ตัดออก)")
+    if kind == "map" and road.endswith("ยืมแพล้น)"):
+        probs.append("แผนที่ต้องไม่ต่อท้ายผู้ให้ยืม (มาร์คตัดสิน 21 ธ.ค.)")
+    if kind == "loan" and m.group(4) == m.group(5):
+        probs.append("ผู้ให้ยืมกับผู้ยืมเป็นรายเดียวกัน")
+    if project_id and m.group(3) != thai_digits(project_id):
+        probs.append("เลขโครงการในชื่อ %s ไม่ใช่ %s" % (m.group(3), project_id))
+    return probs
+
+
+# ------------------------------------------------------ envelope (by names)
+def required_docs(card):
+    """card: dict with id, entity, plant, qual. Returns list of (key, label, regex)."""
+    rd = RULES["required_docs"]
+    q = thai_digits(card.get("qual") or "")
+    req = [("map", "แผนที่แสดงเส้นทางขนส่งของงานนี้", re.compile(rd["map"]["file_regex"]))]
+    if loan_letter_required(card.get("entity"), card.get("plant")):
+        req.append(("loan_letter", "ใบยืมแพล้นของงานนี้", re.compile(rd["loan_letter"]["file_regex"])))
+    for n in sorted(set(re.findall(rd["registration_type"]["qual_regex"], q))):
+        req.append(("registration_type_%s" % n, "ใบทะเบียนประเภท %s" % n,
+                    re.compile(rd["registration_type"]["file_regex_template"].format(n=n))))
+    for n in sorted(set(re.findall(rd["contractor_grade"]["qual_regex"], q))):
+        req.append(("contractor_grade_%s" % n, "ใบทะเบียนผู้ประกอบการงานก่อสร้าง ชั้น %s" % n,
+                    re.compile(rd["contractor_grade"]["file_regex"])))
+    rr = rd["recycling_registration"]
+    if re.search(rr["qual_regex"], q, re.I) and not re.search(rr["qual_unless_regex"], q):
+        req.append(("recycling_registration", "ทะเบียน Pavement In-Place Recycling", re.compile(rr["file_regex"], re.I)))
+    if re.search(rd["financial_statement"]["qual_regex"], q):
+        req.append(("financial_statement", "งบการเงิน (มูลค่าสุทธิเป็นบวก)",
+                    re.compile(rd["financial_statement"]["file_regex"], re.I)))
+    return req
+
+
+_PID_ANY = re.compile(r"(?<![0-9])(6[0-9]{10})(?![0-9])")
+
+
+def check_envelope(card, names):
+    """Names of the files about to be uploaded -> {'fail': [...], 'warn': [...]}."""
+    pid = thai_digits(card["id"])
+    fail, warn = [], []
+    tnames = [thai_digits(n) for n in names]
+    for key, label, rx in required_docs(card):
+        if key in ("map", "loan_letter"):
+            hits = [n for n in tnames if rx.search(n) and file_kind(n) == ("map" if key == "map" else "loan") and pid in n]
+        else:
+            hits = [n for n in tnames if rx.search(n)]
+        if not hits:
+            fail.append("ขาด: %s" % label)
+    for n in tnames:
+        kind = file_kind(n)
+        for p in check_filename(n, pid if kind in ("map", "loan") else None):
+            fail.append("%s — %s" % (n, p))
+        for other in set(_PID_ANY.findall(n)) - {pid}:
+            msg = "%s — มีเลขโครงการ %s ไม่ใช่ %s" % (n, other, pid)
+            (fail if kind in RULES["required_docs"]["foreign_project_id"]["kinds_fail"] else warn).append(msg)
+    return {"fail": fail, "warn": warn}
+
+
+# ------------------------------------------------------------------- price
+def bond_amount(budget):
+    p = RULES["price"]
+    return round(budget * p["bond_rate"], 2) if budget > p["bond_threshold"] else 0
+
+
+def price_check(card_id, bid, budget, mid_price, price_project_id):
+    """level: ok | warn | stop. Price must come with its own project number (never by order)."""
+    reasons = []
+    level = "ok"
+    if not price_project_id:
+        return {"level": "stop", "reasons": ["ราคาไม่มีเลขโครงการกำกับ ห้ามจับคู่ตามลำดับข้อความ"]}
+    if thai_digits(price_project_id) != thai_digits(card_id):
+        return {"level": "stop", "reasons": ["ราคานี้เป็นของงาน %s ไม่ใช่ %s" % (price_project_id, card_id)]}
+    ceiling = max(budget or 0, mid_price or 0)
+    if ceiling and bid > ceiling:
+        return {"level": "stop", "reasons": ["ราคา %s เกิน max(งบ, ราคากลาง) = %s ต้องให้มาร์คพิมพ์ยืนยัน" % (bid, ceiling)]}
+    if mid_price and bid > mid_price:
+        level = "warn"
+        reasons.append("ราคา %s เกินราคากลาง %s (ไม่เกินงบ) ต้องให้มาร์ครับทราบ" % (bid, mid_price))
+    if not mid_price:
+        level = "warn" if level == "ok" else level
+        reasons.append("ยังไม่มีราคากลางจากหน้า e-GP")
+    return {"level": level, "reasons": reasons}
+
+
+# ----------------------------------------------------------- company docs
+def parse_doc_date(name):
+    """(y_be, m, d) from a file name like '@11-11-69', '#17-6-2569', '21_04_69', or None."""
+    rx = re.compile(RULES["company_docs"]["date_regex"])
+    found = None
+    for m in rx.finditer(thai_digits(name)):
+        d, mo, y = int(m.group(1)), int(m.group(2)), m.group(3)
+        if len(y) == 2:
+            y = 2500 + int(y)
+        else:
+            y = int(y)
+            if y < 2400:
+                y += 543
+        if 1 <= d <= 31 and 1 <= mo <= 12:
+            found = (y, mo, d)
+    return found
+
+
+def latest_doc(names):
+    """Newest dated file among candidates of one entity + doc type. Undated files are reported."""
+    dated = [(parse_doc_date(n), n) for n in names]
+    undated = [n for dt, n in dated if dt is None]
+    dated = sorted([x for x in dated if x[0] is not None])
+    return {"latest": dated[-1][1] if dated else None, "undated": undated}
+
+
+def check_doc_is_latest(chosen, candidates):
+    r = latest_doc(candidates)
+    probs = []
+    if parse_doc_date(chosen) is None:
+        probs.append("%s — ไม่มีวันที่ในชื่อ ตรวจความใหม่ไม่ได้" % chosen)
+    elif r["latest"] and chosen != r["latest"]:
+        probs.append("%s ไม่ใช่ฉบับล่าสุด (ล่าสุด: %s)" % (chosen, r["latest"]))
+    return probs
+
+
+# ------------------------------------------------------------------ dates
+_THAI_MONTHS = "มกราคม กุมภาพันธ์ มีนาคม เมษายน พฤษภาคม มิถุนายน กรกฎาคม สิงหาคม กันยายน ตุลาคม พฤศจิกายน ธันวาคม".split()
+
+
+def check_letter_date(s):
+    """Letter dates must be Buddhist era. '2026-12-21' -> problem; '21 ธันวาคม 2569' -> []."""
+    t = thai_digits(s or "").strip()
+    years = [int(y) for y in re.findall(r"(?<![0-9])([0-9]{4})(?![0-9])", t)]
+    if not years:
+        return ["ไม่มีปีในวันที่: %r" % s]
+    if any(not (2500 <= y <= 2600) for y in years):
+        return ["วันที่ต้องเป็น พ.ศ. ไม่ใช่ ค.ศ.: %r" % s]
+    if not any(m in t for m in _THAI_MONTHS):
+        return ["ใช้ชื่อเดือนภาษาไทย: %r" % s]
+    return []

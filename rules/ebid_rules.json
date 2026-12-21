@@ -1,0 +1,122 @@
+{
+  "version": "1.0.0-draft",
+  "updated": "2026-12-21",
+  "status": "DRAFT — not live. Prepared by ANALYST (lab_commissioner) on branch audit/ebid-rules-v1-20261221. Needs REVIEWER pass and Marx OK before merge.",
+  "source_of_decisions": {
+    "file_names": "Marx 2026-12-21 10:33 (ตามที่แนะนำทั้ง 5 ข้อ): map has no lender suffix; no กม. in road part for every job type; loan letter adds (ผู้ให้ ให้ ผู้ยืม ยืมแพล้น)",
+    "price_ceiling": "Marx 2026-12-21 10:33: two levels — stop above max(budget, midPrice); warn above midPrice",
+    "map_header": "Marx 2026-12-21 10:33: plant owner's legal name (compare with one accepted envelope before going live)",
+    "loan_letter_required": "TASKS-85 259160f5 (2026-12-09) + plant-loan-letter skill: required when plant owner != bidding entity",
+    "map_required": "Mistakes log 6d53405d (2026-12-11), TOR ข้อ ๒.๑๕ / ๓.๒(๔): every bidder needs a plant route map",
+    "bond": "BOOSTER 2026-11-09 + e-bidding-operating §3.4: budget <= 5,000,000 none; above: 5% of budget; method per TOR ข้อ ๕",
+    "company_doc_freshness": "Mistakes log E1 (2026-11-28): use the newest DBD / รง.4; never an older copy",
+    "entity_bound": "Mistakes log E30 (2026-12-17): SME, e-LG, registration, work certificates belong to one entity only; JV cannot use e-LG (TASKS-85 219b836b)"
+  },
+
+  "entities": {
+    "RMN": {
+      "legal_name": "ห้างหุ้นส่วนจำกัด อาร์เอ็มเอ็น เอ็นเตอร์ไพส์",
+      "short": "RMN",
+      "file_tag": "[หจก RMN]",
+      "holds_grade": true,
+      "elg_allowed": true,
+      "sme": {"2569": false},
+      "aliases": ["ห้างหุ้นส่วน RMN", "หจก.อาร์เอ็มเอ็น เอ็นเตอร์ไพส์", "อาร์เอ็มเอ็น เอ็นเตอร์ไพส์", "RMN"]
+    },
+    "RAKDEE": {
+      "legal_name": "ห้างหุ้นส่วนจำกัด รักดี การโยธา",
+      "legal_name_note": "Spelling with a space follows fee-payment skill line 47 (DBD). plant-loan-letter/make_letter.py writes รักดีการโยธา without space — confirm against the DBD before going live.",
+      "short": "รักดี",
+      "file_tag": "[หจก RAKDEE]",
+      "holds_grade": false,
+      "elg_allowed": true,
+      "sme": {},
+      "aliases": ["หจก.รักดี การโยธา", "หจก.รักดีการโยธา", "ห้างหุ้นส่วนจำกัด รักดีการโยธา", "รักดี"]
+    },
+    "TAKSILA": {
+      "legal_name": "บริษัท ตักสิลา อาร์เอ็มเอ็น จำกัด",
+      "short": "ตักสิลา",
+      "file_tag": "[บจ.ตักสิลา RMN]",
+      "holds_grade": false,
+      "elg_allowed": true,
+      "sme": {"2569": true},
+      "aliases": ["บริษัท ตักสิลา อาร์เอ็มเอ็น จำกัด", "บจ.ตักสิลา อาร์เอ็มเอ็น", "ตักสิลา"]
+    },
+    "JV_RAKMAITRI": {
+      "legal_name": "กิจการร่วมค้า รักษ์ไมตรี การโยธา",
+      "short": "รักษ์ไมตรี",
+      "file_tag": "[ รักษ์ไมตรี ]",
+      "holds_grade": false,
+      "elg_allowed": false,
+      "sme": {},
+      "aliases": ["กิจการร่วมค้า รักษ์ไมตรี การโยธา", "รักษ์ไมตรี"]
+    }
+  },
+  "legacy_entities": ["กิจการร่วมค้า ตักสิลา", "กิจการร่วมค้า RMN", "กิจการร่วมค้า รักดี", "ห้างพันธมิตร บริษัท มนตรีวัฒนา จำกัด ยื่น"],
+
+  "plants": {
+    "_order_note": "Third-party keywords are checked first, then our plants. A plant that matches nothing is OTHER: the lender comes from the consent letter.",
+    "third_party": [
+      {"keywords": ["มนตรีวัฒนา", "มนตรี"], "lender_short": "มนตรี"},
+      {"keywords": ["เดชา"], "lender_short": "เดชา"},
+      {"keywords": ["SMC", "เอส.เอ็ม.ซี"], "lender_short": "เอส.เอ็ม.ซี."}
+    ],
+    "ours": [
+      {"keywords": ["ศรีบุญเรือง", "หนองบัวลำภู"], "owner": "RMN"},
+      {"keywords": ["มหาสารคาม", "สารคาม"], "owner": "RAKDEE"},
+      {"keywords": ["สกลนคร"], "owner": "TAKSILA"}
+    ]
+  },
+
+  "file_names": {
+    "max_bytes_utf8": 255,
+    "project_id_regex": "^[0-9]{11}$",
+    "map": "แผนที่ [{agency}] สาย_{road} {project_id}.pdf",
+    "loan": "ใบยืมแพล้น [{agency}] สาย_{road} {project_id} ({lender} ให้ {borrower} ยืมแพล้น).pdf",
+    "road_forbidden_regex": "กม\\.?\\s*[0-9๐-๙]",
+    "forbidden_chars": "\\/:*?\"<>|",
+    "old_patterns": ["^แผนที่_", "^ใบยืมแพล้น_"],
+    "open_items": [
+      "fee-slip PDF name: skill uses short agency name, WRK_OPERATING.md:123 uses full name — not decided",
+      "submission record names (รายละเอียดการยื่น_ / ใบเสนอราคา_ / ใบเสนอราคาสำเร็จ_): file_tag [หจก RMN] vs [ RMN ] drift — not decided"
+    ]
+  },
+
+  "required_docs": {
+    "map": {"always": true, "file_regex": "^แผนที่ "},
+    "loan_letter": {"when": "plant_owner != entity", "file_regex": "^ใบยืมแพล้น "},
+    "registration_type": {"qual_regex": "ประเภท(?:ที่)?\\s*([0-9]+)", "file_regex_template": "ประเภท(?:ที่)?\\s*{n}(?![0-9])"},
+    "contractor_grade": {"qual_regex": "ชั้น(?:ที่)?\\s*([0-9]+)", "file_regex": "ใบทะเบียนผู้ประกอบการงานก่อสร้าง|ทะเบียนงานก่อสร้าง.*ชั้น|R0[0-9]{9}"},
+    "recycling_registration": {"qual_regex": "Recycling", "qual_unless_regex": "ผลงาน", "file_regex": "(บัตรประจำตัว|ขึ้นทะเบียน|ประเภทงาน).*Recycling|Recycling.*(บัตรประจำตัว|ขึ้นทะเบียน)"},
+    "financial_statement": {"qual_regex": "มูลค่าสุทธิ", "file_regex": "juristic_financial|งบการเงิน|งบแสดงฐานะ"},
+    "foreign_project_id": {"kinds_fail": ["map", "loan"], "note": "another 11-digit project number in a map or loan-letter name = FAIL; in other files = WARN (work certificates may carry old contract numbers)"}
+  },
+
+  "price": {
+    "bond_threshold": 5000000,
+    "bond_rate": 0.05,
+    "bond_note": "confirm amount and method in TOR ข้อ ๕ for every job",
+    "ceiling": {
+      "stop_above": "max(budget, midPrice)",
+      "warn_above": "midPrice",
+      "price_must_carry_project_id": true
+    }
+  },
+
+  "company_docs": {
+    "pick": "newest date in file name, among files of the same entity and doc type",
+    "date_regex": "(?:^|[^0-9])([0-9]{1,2})[-._/]([0-9]{1,2})[-._/]([0-9]{2}|[0-9]{4})(?![0-9])",
+    "year_rules": "2 digits = BE 25xx; 4 digits >= 2400 = BE; 4 digits < 2400 = CE (+543)",
+    "undated": "FAIL for automatic pick — rename with @DD-MM-YY (BE) first",
+    "doc_types": {
+      "DBD": "หนังสือรับรอง|DBD",
+      "RONG4": "รง\\.?\\s*4|ใบอนุญาติประกอบกิจการโรงงาน|ใบอนุญาตประกอบกิจการโรงงาน"
+    }
+  },
+
+  "dates": {
+    "letter_date_must_be": "Buddhist era (พ.ศ. 2500–2600)"
+  },
+
+  "map_header": {"company": "plant_owner_legal_name", "sentence": "จากโรงงานผสม Asphalt Concrete ของ {owner_legal_name}"}
+}

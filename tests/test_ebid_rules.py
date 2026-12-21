@@ -1,0 +1,212 @@
+"""Tests for rules/ebid_rules.py (DRAFT). Run: python3 -m unittest discover -s tests -p 'test_*.py'
+
+Fixtures are real names and numbers seen 2026-12-21 (Drive folder listing, seed_bids.js,
+bid-card checker regression cases from lab/ebidding-audit-20261221).
+"""
+import json
+import os
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "rules"))
+import ebid_rules as R  # noqa: E402
+
+
+def load_seed():
+    s = open(os.path.join(ROOT, "seed_bids.js"), encoding="utf-8").read()
+    return json.loads(s[s.index("["): s.rindex("]") + 1])
+
+
+SEED = load_seed()
+FY70 = {r["seq"]: r for r in SEED if r.get("fiscalYear") == 2570}
+
+# Real loan-letter names in Drive folder ใบยืมแพล้น (all new style, 2026-12-21)
+DRIVE_LOAN_NAMES = [
+    "ใบยืมแพล้น [ทต.ศรีวิไล] สาย_ซอยชุมพร 9 บ้านศรีวิไลชุมพร ม.2 69109245772 (เดชา ให้ RMN ยืมแพล้น).pdf",
+    "ใบยืมแพล้น [ทล.หนองบัวลำภู] สาย_ทล.210 นาคำไฮ-วังสำราญ 69119122495 (RMN ให้ รักษ์ไมตรี ยืมแพล้น).pdf",
+    "ใบยืมแพล้น [อบต.หนองแสง] สาย_บ้านโนนท่อน ม.11 (ไปบ้านโพธิ์) 69119028747 (รักดี ให้ RMN ยืมแพล้น).pdf",
+    "ใบยืมแพล้น [ทล.มหาสารคาม] สาย_ทล.208 หนองสระพัง-มหาสารคาม 69119045480 (รักดี ให้ RMN ยืมแพล้น).pdf",
+    "ใบยืมแพล้น [ทช.สกลนคร] สาย_สน.4037 แยก ทล.2096-บ้านหว้าน ตอนที่ 2 69109366843 (ตักสิลา ให้ RMN ยืมแพล้น).pdf",
+    "ใบยืมแพล้น [ทช.หนองคาย] สาย_นค.5058 แยก นค.3009-บ้านโพนสว่าง 69119215313 (มนตรี ให้ รักษ์ไมตรี ยืมแพล้น).pdf",
+    "ใบยืมแพล้น [ทช.อุดรธานี] สาย_อด.1093 แยก ทล.2-บ้านทมนางาม 69109356530 (เอส.เอ็ม.ซี. ให้ RMN ยืมแพล้น).pdf",
+]
+
+SEQ88_CARD = {"id": "69119028747", "entity": "ห้างหุ้นส่วน RMN", "plant": "สารคาม (รักดี · ยืม)",
+              "qual": "ชั้น 6 ก่อสร้างทาง (กรมบัญชีกลาง) / ผลงานประเภทเดียวกัน ≥ 3,241,000"}
+SEQ88_MAP = "แผนที่ [อบต.หนองแสง] สาย_บ้านโนนท่อน ม.11 (ไปบ้านโพธิ์) 69119028747.pdf"
+SEQ88_LOAN = "ใบยืมแพล้น [อบต.หนองแสง] สาย_บ้านโนนท่อน ม.11 (ไปบ้านโพธิ์) 69119028747 (รักดี ให้ RMN ยืมแพล้น).pdf"
+SEQ88_BASE = ["ใบทะเบียนผู้ประกอบการงานก่อสร้าง_เลขที่R01469020002.pdf",
+              "หนังสือรับรองผลงาน [ เสริมผิว Asphalt ] - ทล.หนองบัวลำภู_นภ.22-2568_ทล.210.pdf",
+              "[ RMN ENTERPRISE ] - หนังสือรับรองห้างหุ้นส่วน (DBD) @11-11-69.pdf"]
+
+
+class FileNames(unittest.TestCase):
+    def test_loan_name_rebuilds_real_drive_name(self):
+        self.assertEqual(R.loan_filename("อบต.หนองแสง", "บ้านโนนท่อน ม.11 (ไปบ้านโพธิ์)", "69119028747", "รักดี", "RMN"), SEQ88_LOAN)
+
+    def test_map_name_rebuilds_real_drive_name(self):
+        want = "แผนที่ [อบต.หนองจิก] สาย_มค.ถ.114-01 บ้านเหล่าโพธิ์ - บ้านหนองจิก 69119549526.pdf"
+        self.assertEqual(R.map_filename("อบต.หนองจิก", "มค.ถ.114-01 บ้านเหล่าโพธิ์ - บ้านหนองจิก", "69119549526"), want)
+
+    def test_all_real_loan_names_pass(self):
+        for n in DRIVE_LOAN_NAMES:
+            self.assertEqual(R.check_filename(n), [], n)
+
+    def test_old_names_fail(self):
+        for n in ["แผนที่_อบต_หนองแสง.pdf", "ใบยืมแพล้น_อบต_หนองแสง.pdf", "แผนที่_ทล_2_69119202220.pdf"]:
+            self.assertTrue(R.check_filename(n), n)
+
+    def test_map_with_lender_suffix_fails(self):
+        n = "แผนที่ [อบต.หนองแสง] สาย_บ้านโนนท่อน ม.11 (ไปบ้านโพธิ์) 69119028747 (รักดี ให้ RMN ยืมแพล้น).pdf"
+        self.assertTrue(any("ต่อท้าย" in p for p in R.check_filename(n)))
+
+    def test_road_with_km_fails(self):
+        n = "แผนที่ [ทล.หนองบัวลำภู] สาย_ทล.2263 ทุ่งตาลเลียน-หนองแวง กม.45+447-48+250 69119122490.pdf"
+        self.assertTrue(any("กม." in p for p in R.check_filename(n)))
+        with self.assertRaises(ValueError):
+            R.map_filename("ทล.หนองบัวลำภู", "ทล.2263 ทุ่งตาลเลียน-หนองแวง กม.45+447-48+250", "69119122490")
+
+    def test_map_without_sai_fails(self):
+        n = "แผนที่ [ทล.หนองบัวลำภู] ทล.2038 ห้วยน้ำเงิน-เมืองใหม่ ตอน 2 69119121980.pdf"
+        self.assertTrue(R.check_filename(n))
+
+    def test_bad_inputs_refused(self):
+        with self.assertRaises(ValueError):
+            R.map_filename("อบต.x", "สาย", "6911902874")  # 10 digits
+        with self.assertRaises(ValueError):
+            R.loan_filename("อบต.x", "สาย", "69119028747", "RMN", "RMN")  # lender == borrower
+        with self.assertRaises(ValueError):
+            R.map_filename("อบต.x", "ก" * 200, "69119028747")  # > 255 bytes
+
+    def test_wrong_project_number_in_name(self):
+        self.assertTrue(any("ไม่ใช่" in p for p in R.check_filename(SEQ88_MAP, "69119549526")))
+
+
+class Envelope(unittest.TestCase):
+    def test_full_envelope_passes(self):
+        r = R.check_envelope(SEQ88_CARD, SEQ88_BASE + [SEQ88_MAP, SEQ88_LOAN])
+        self.assertEqual(r["fail"], [])
+
+    def test_case_C_map_only_loan_missing(self):
+        # bid-card checker passes this today (audit A1); the rules must not
+        r = R.check_envelope(SEQ88_CARD, SEQ88_BASE + [SEQ88_MAP])
+        self.assertIn("ขาด: ใบยืมแพล้นของงานนี้", r["fail"])
+
+    def test_map_with_lender_suffix_is_not_a_loan_letter(self):
+        bad_map = SEQ88_MAP[:-4] + " (รักดี ให้ RMN ยืมแพล้น).pdf"
+        r = R.check_envelope(SEQ88_CARD, SEQ88_BASE + [bad_map])
+        self.assertIn("ขาด: ใบยืมแพล้นของงานนี้", r["fail"])
+
+    def test_case_F_registration_type_with_thi(self):
+        card = {"id": "69119182039", "entity": "ห้างหุ้นส่วน RMN", "plant": "ศรีบุญเรือง (RMN)",
+                "qual": "ทล. / งานบำรุงทาง ประเภทที่ 4"}
+        m = "แผนที่ [ทล.เลย-1] สาย_ทล.2400 หนองหิน-เอราวัณ 69119182039.pdf"
+        r = R.check_envelope(card, [m])
+        self.assertIn("ขาด: ใบทะเบียนประเภท 4", r["fail"])
+        r2 = R.check_envelope(card, [m, "ใบทะเบียน ทล. ประเภท 4.pdf"])
+        self.assertNotIn("ขาด: ใบทะเบียนประเภท 4", r2["fail"])
+
+    def test_financial_statement_required_by_qual(self):
+        card = {"id": "69119549526", "entity": "หจก.รักดี การโยธา", "plant": "สารคาม (รักดี)",
+                "qual": "ผลงานประเภทเดียวกัน ≥ 1,525,000 สัญญาเดียว / มูลค่าสุทธิกิจการเป็นบวก"}
+        m = "แผนที่ [อบต.หนองจิก] สาย_มค.ถ.114-01 บ้านเหล่าโพธิ์ - บ้านหนองจิก 69119549526.pdf"
+        r = R.check_envelope(card, [m])
+        self.assertIn("ขาด: งบการเงิน (มูลค่าสุทธิเป็นบวก)", r["fail"])
+        self.assertNotIn("ขาด: ใบยืมแพล้นของงานนี้", r["fail"])  # รักดี on its own plant
+        r2 = R.check_envelope(card, [m, "0993000000000_juristic_financial.pdf"])
+        self.assertEqual(r2["fail"], [])
+
+    def test_map_of_another_job_fails(self):
+        other = "แผนที่ [อบต.หนองจิก] สาย_มค.ถ.114-01 บ้านเหล่าโพธิ์ - บ้านหนองจิก 69119549526.pdf"
+        r = R.check_envelope(SEQ88_CARD, SEQ88_BASE + [other, SEQ88_LOAN])
+        self.assertIn("ขาด: แผนที่แสดงเส้นทางขนส่งของงานนี้", r["fail"])
+        self.assertTrue(any("69119549526" in f for f in r["fail"]))
+
+    def test_card_without_plant_refused(self):
+        with self.assertRaises(ValueError):
+            R.required_docs({"id": "69119028747", "entity": "ห้างหุ้นส่วน RMN", "plant": None, "qual": ""})
+
+
+class Plants(unittest.TestCase):
+    def test_owner_and_loan(self):
+        self.assertTrue(R.loan_letter_required("ห้างหุ้นส่วน RMN", "สารคาม (รักดี · ยืม)"))
+        self.assertFalse(R.loan_letter_required("หจก.รักดี การโยธา", "สารคาม (รักดี)"))
+        self.assertTrue(R.loan_letter_required("กิจการร่วมค้า รักษ์ไมตรี การโยธา", "ศรีบุญเรือง (RMN · ยืม)"))
+        self.assertTrue(R.loan_letter_required("ห้างหุ้นส่วน RMN", "มนตรีวัฒนา (สกลนคร)"))  # third party, not ตักสิลา
+        self.assertEqual(R.lender_short("มนตรีวัฒนา (สกลนคร)"), "มนตรี")
+
+    def test_map_header_is_plant_owner(self):
+        self.assertEqual(R.map_header_owner("สารคาม (รักดี · ยืม)"), R.entity("RAKDEE")["legal_name"])
+        with self.assertRaises(ValueError):
+            R.map_header_owner("มนตรีวัฒนา (สกลนคร)")
+
+    def test_every_fy2570_entity_is_known(self):
+        # partner-company bids (e.g. SEQ40 มนตรีวัฒนา) are listed in legacy_entities and not checked
+        for seq, r in FY70.items():
+            if r.get("entity") in R.RULES["legacy_entities"]:
+                continue
+            self.assertIsNotNone(R.normalize_entity(r.get("entity")), "SEQ%s %r" % (seq, r.get("entity")))
+
+
+class Price(unittest.TestCase):
+    def test_seq68_real_bid_warns(self):
+        r = FY70[68]
+        self.assertEqual(R.price_check(r["id"], r["bid"], r["budget"], r["midPrice"], r["id"])["level"], "warn")
+
+    def test_above_both_stops(self):
+        r = FY70[68]
+        self.assertEqual(R.price_check(r["id"], 9710000, r["budget"], r["midPrice"], r["id"])["level"], "stop")
+
+    def test_price_without_or_with_other_project_id_stops(self):
+        a, b = FY70[67], FY70[68]
+        self.assertEqual(R.price_check(a["id"], a["bid"], a["budget"], a["midPrice"], None)["level"], "stop")
+        self.assertEqual(R.price_check(a["id"], b["bid"], a["budget"], a["midPrice"], b["id"])["level"], "stop")
+
+    def test_seq89_90_ok(self):
+        for s in (89, 90):
+            r = FY70[s]
+            self.assertEqual(R.price_check(r["id"], r["bid"], r["budget"], r["midPrice"], r["id"])["level"], "ok", s)
+
+    def test_no_seed_row_above_ceiling(self):
+        for seq, r in FY70.items():
+            if r.get("bid") and r.get("budget"):
+                lv = R.price_check(r["id"], r["bid"], r["budget"], r.get("midPrice"), r["id"])["level"]
+                self.assertNotEqual(lv, "stop", "SEQ%s" % seq)
+
+    def test_bond(self):
+        self.assertEqual(R.bond_amount(9700000), 485000)
+        self.assertEqual(R.bond_amount(4076500), 0)
+        self.assertEqual(R.bond_amount(5000000), 0)
+
+
+class CompanyDocs(unittest.TestCase):
+    RMN_DBD = ["รับรองห้างDBD @12-12-68 RMN.pdf", "หนังสือรับรองห้าง RMN_APAX 21_04_69.pdf",
+               "00-1_หนังสือรับรองห้าง_10-07-69.pdf", "[ RMN ENTERPRISE ] - หนังสือรับรองห้างหุ้นส่วน (DBD) @11-11-69.pdf"]
+    RAKDEE_DBD = ["[ RAKDEE } หนังสือรับรองห้าง DBD #17-6-2569.pdf", "[ RAKDEE } หนังสือรับรองห้าง DBD #06-08-2569.pdf",
+                  "[ RAKDEE ] หนังสือรับรองห้าง DBD #11-11-2569.pdf"]
+
+    def test_latest_dbd(self):
+        self.assertEqual(R.latest_doc(self.RMN_DBD)["latest"], self.RMN_DBD[3])
+        self.assertEqual(R.latest_doc(self.RAKDEE_DBD)["latest"], self.RAKDEE_DBD[2])
+
+    def test_old_dbd_refused(self):
+        self.assertTrue(R.check_doc_is_latest(self.RMN_DBD[0], self.RMN_DBD))
+        self.assertEqual(R.check_doc_is_latest(self.RMN_DBD[3], self.RMN_DBD), [])
+
+    def test_undated_rong4_flagged(self):
+        # current รง.4 files carry no date in the name -> cannot be auto-checked (open item for Phase 8 rename)
+        n = "[ RAKDEE CIVIL ] - ใบอนุญาติประกอบกิจการโรงงาน - PLANT_มหาสารคาม.pdf"
+        self.assertTrue(R.check_doc_is_latest(n, [n, "รง.4 สารคาม 68.pdf"]))
+
+
+class Dates(unittest.TestCase):
+    def test_letter_date(self):
+        self.assertTrue(R.check_letter_date("2026-12-21"))
+        self.assertTrue(R.check_letter_date("21 ธันวาคม 2026"))
+        self.assertEqual(R.check_letter_date("21 ธันวาคม 2569"), [])
+        self.assertEqual(R.check_letter_date("๒๑ ธันวาคม ๒๕๖๙"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
