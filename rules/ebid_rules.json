@@ -70,8 +70,25 @@
 
   "file_names": {
     "max_bytes_utf8": 255,
-    "agency_name_form": null,
-    "agency_name_form_note": "OPEN — Marx to decide full vs short (ANALYST recommends short via one fixed abbreviation table). Until decided, map/loan names take the agency label as given.",
+    "agency_name_form": "short",
+    "agency_name_form_source": "Marx 2026-12-21 10:54 (ชื่อย่อ): short agency names from one fixed table, for every file type",
+    "agency_abbrev": [
+      {"full_regex": "^องค์การบริหารส่วนตำบล\\s*(.+)$", "short": "อบต.{1}"},
+      {"full_regex": "^องค์การบริหารส่วนจังหวัด\\s*(.+)$", "short": "อบจ.{1}"},
+      {"full_regex": "^เทศบาลตำบล\\s*(.+)$", "short": "ทต.{1}"},
+      {"full_regex": "^เทศบาลเมือง\\s*(.+)$", "short": "ทม.{1}"},
+      {"full_regex": "^เทศบาลนคร\\s*(.+)$", "short": "ทน.{1}"},
+      {"full_regex": "^แขวงทางหลวงชนบท\\s*(.+)$", "short": "ขทช.{1}"},
+      {"full_regex": "^แขวงทางหลวง\\s*(.+?)ที่\\s*([0-9]+)\\s*\\((.+)\\)$", "short": "ทล.{1}-{2} {3}"},
+      {"full_regex": "^แขวงทางหลวง\\s*(.+?)ที่\\s*([0-9]+)$", "short": "ทล.{1}-{2}"},
+      {"full_regex": "^แขวงทางหลวง\\s*(.+)$", "short": "ทล.{1}"},
+      {"full_regex": "^สำนักงานทางหลวงชนบทที่\\s*([0-9]+)\\s*\\((.+)\\)$", "short": "สทช.{1} {2}"},
+      {"full_regex": "^สำนักงานทางหลวงชนบทจังหวัด\\s*(.+)$", "short": "ทช.{1}"},
+      {"full_regex": "^กรมทางหลวงชนบท$", "short": "ทช."},
+      {"full_regex": "^กรมทางหลวง$", "short": "ทล."}
+    ],
+    "agency_abbrev_note": "แขวงทางหลวงชนบท = ขทช. (Drive has both ขทช. and ทช. for it; ANALYST picked ขทช. 2026-12-21, change here if Marx prefers ทช.). Names not in the table are kept as written and flagged.",
+    "agency_long_words": ["องค์การบริหารส่วน", "เทศบาล", "แขวงทางหลวง", "สำนักงานทางหลวง", "กรมทางหลวง"],
     "project_id_regex": "^[0-9]{11}$",
     "map": "แผนที่ [{agency}] สาย_{road} {project_id}.pdf",
     "loan": "ใบยืมแพล้น [{agency}] สาย_{road} {project_id} ({lender} ให้ {borrower} ยืมแพล้น).pdf",
@@ -79,7 +96,7 @@
     "forbidden_chars": "\\/:*?\"<>|",
     "old_patterns": ["^แผนที่_", "^ใบยืมแพล้น_"],
     "open_items": [
-      "fee-slip PDF name: skill uses short agency name, WRK_OPERATING.md:123 uses full name — not decided",
+      "fee-slip PDF pattern itself not yet written here (agency part = short, per agency_name_form)",
       "submission record names (รายละเอียดการยื่น_ / ใบเสนอราคา_ / ใบเสนอราคาสำเร็จ_): file_tag [หจก RMN] vs [ RMN ] drift — not decided"
     ]
   },

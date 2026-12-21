@@ -94,6 +94,21 @@ def map_header_owner(plant_label, third_party_legal_name=None):
     raise ValueError("แพล้นของบุคคลภายนอก: ต้องส่งชื่อนิติบุคคลตาม DBD ของผู้ให้ยืมมาด้วย")
 
 
+# ------------------------------------------------------------ agency name
+def agency_short(full):
+    """Full agency name (as in e-GP / seed) -> (short label, known). Thai digits -> Arabic."""
+    t = re.sub(r"\s+", " ", thai_digits(full or "")).strip()
+    for row in RULES["file_names"]["agency_abbrev"]:
+        m = re.match(row["full_regex"], t)
+        if m:
+            return (row["short"].format(None, *[g.strip() for g in m.groups()]), True)
+    return (t, False)
+
+
+def _is_long_agency(label):
+    return any(label.startswith(w) for w in RULES["file_names"]["agency_long_words"])
+
+
 # -------------------------------------------------------------- file names
 class NameError_(ValueError):
     pass
@@ -106,6 +121,8 @@ def _check_parts(agency, road, project_id):
         raise NameError_("เลขโครงการต้องเป็นตัวเลข 11 หลัก: %r" % project_id)
     if not agency or "[" in agency or "]" in agency:
         raise NameError_("ชื่อหน่วยงานว่างหรือมีวงเล็บเหลี่ยม: %r" % agency)
+    if _is_long_agency(agency):
+        raise NameError_("ใช้ชื่อหน่วยงานแบบย่อ (มาร์คตัดสิน 21 ธ.ค.) เช่น %s: %r" % (agency_short(agency)[0], agency))
     if not road:
         raise NameError_("สายทางว่าง")
     if re.search(fn["road_forbidden_regex"], thai_digits(road)):
@@ -171,6 +188,8 @@ def check_filename(name, project_id=None):
         else:
             probs.append("ไม่ตรงรูปแบบ: %s" % RULES["file_names"][kind])
         return probs
+    if _is_long_agency(m.group(1)):
+        probs.append("ชื่อหน่วยงานต้องเป็นแบบย่อ (มาร์คตัดสิน 21 ธ.ค.)")
     road = m.group(2)
     if re.search(RULES["file_names"]["road_forbidden_regex"], road):
         probs.append("สายทางมี กม. (มาร์คตัดสิน 21 ธ.ค. ให้ตัดออก)")

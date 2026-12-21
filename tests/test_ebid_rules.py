@@ -83,6 +83,51 @@ class FileNames(unittest.TestCase):
         self.assertTrue(any("ไม่ใช่" in p for p in R.check_filename(SEQ88_MAP, "69119549526")))
 
 
+class AgencyShort(unittest.TestCase):
+    CASES = {
+        "องค์การบริหารส่วนตำบลหนองแสง": "อบต.หนองแสง",
+        "เทศบาลตำบลศรีวิไล": "ทต.ศรีวิไล",
+        "เทศบาลเมืองชุมแพ": "ทม.ชุมแพ",
+        "เทศบาลนครสกลนคร": "ทน.สกลนคร",
+        "องค์การบริหารส่วนจังหวัดขอนแก่น": "อบจ.ขอนแก่น",
+        "แขวงทางหลวงหนองบัวลำภู": "ทล.หนองบัวลำภู",
+        "แขวงทางหลวงขอนแก่นที่ ๑": "ทล.ขอนแก่น-1",
+        "แขวงทางหลวงขอนแก่นที่ ๒ (ชุมแพ)": "ทล.ขอนแก่น-2 ชุมแพ",
+        "แขวงทางหลวงสกลนครที่ 2 (สว่างแดนดิน)": "ทล.สกลนคร-2 สว่างแดนดิน",
+        "แขวงทางหลวงสกลนครที่ ๒ (สว่างแดนดิน)": "ทล.สกลนคร-2 สว่างแดนดิน",
+        "แขวงทางหลวงชนบทมหาสารคาม": "ขทช.มหาสารคาม",
+        "สำนักงานทางหลวงชนบทที่ 6 (ขอนแก่น)": "สทช.6 ขอนแก่น",
+        "กรมทางหลวงชนบท": "ทช.",
+    }
+
+    def test_table(self):
+        for full, short in self.CASES.items():
+            self.assertEqual(R.agency_short(full), (short, True), full)
+
+    def test_matches_real_drive_labels(self):
+        # labels already used in real Drive names (loan-letter folder, 2026-12-21)
+        for full, label in [("แขวงทางหลวงขอนแก่นที่ ๑", "ทล.ขอนแก่น-1"), ("แขวงทางหลวงอุดรธานีที่ ๒ (หนองหาน)", "ทล.อุดรธานี-2 หนองหาน"),
+                            ("แขวงทางหลวงเลยที่ ๑", "ทล.เลย-1"), ("เทศบาลตำบลศรีวิไล", "ทต.ศรีวิไล")]:
+            self.assertEqual(R.agency_short(full)[0], label)
+
+    def test_every_recent_seed_agency_gets_a_short_label(self):
+        unknown = sorted({R.agency_short(r["agency"])[0] for r in SEED
+                          if r.get("fiscalYear") in (2569, 2570) and not R.agency_short(r["agency"])[1]})
+        # allowed leftovers: already-short or one-off agencies kept as written
+        self.assertTrue(set(unknown) <= {"อบต.โพธิ์ชัย", "ศูนย์สร้างทางขอนแก่น", "โยธาจังหวัดมหาสารคาม",
+                                          "โรงพยาบาลสุวรรณคูหา"}, unknown)
+
+    def test_full_name_refused_in_file_name(self):
+        with self.assertRaises(ValueError):
+            R.map_filename("องค์การบริหารส่วนตำบลหนองแสง", "บ้านโนนท่อน ม.11", "69119028747")
+        n = "แผนที่ [องค์การบริหารส่วนตำบลหนองแสง] สาย_บ้านโนนท่อน ม.11 69119028747.pdf"
+        self.assertTrue(any("แบบย่อ" in p for p in R.check_filename(n)))
+
+    def test_seq88_name_from_seed_row(self):
+        r = FY70[88]
+        self.assertEqual(R.map_filename(R.agency_short(r["agency"])[0], "บ้านโนนท่อน ม.11 (ไปบ้านโพธิ์)", r["id"]), SEQ88_MAP)
+
+
 class Envelope(unittest.TestCase):
     def test_full_envelope_passes(self):
         r = R.check_envelope(SEQ88_CARD, SEQ88_BASE + [SEQ88_MAP, SEQ88_LOAN])
