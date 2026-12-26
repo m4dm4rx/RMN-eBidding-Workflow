@@ -58,9 +58,35 @@
       "elg_allowed": false,
       "sme": {},
       "aliases": ["กิจการร่วมค้า รักษ์ไมตรี การโยธา", "รักษ์ไมตรี"]
+    },
+    "JV_RMN": {
+      "legal_name": "กิจการร่วมค้า อาร์เอ็มเอ็น",
+      "short": "ร่วมค้า RMN",
+      "juristic_id": "0993000469275",
+      "members_note": "members and % come only from this job's own contract (skill e-bidding-operation §3c); LEGAL-NAMES.md: รุ่งเรืองชัยสุรินทร์ก่อสร้าง + RMN",
+      "name_tokens": ["กิจการร่วมค้า อาร์เอ็มเอ็น", "กิจการร่วมค้า RMN", "ร่วมค้า RMN", "0993000469275"],
+      "name_tokens_note": "no 'JV RMN' / 'JV อาร์เอ็มเอ็น' token: work-certificate files are named '[ JV อาร์เอ็มเอ็น ] …' and an RMN bidder may use its share of them (ก1 must keep passing them for RMN)",
+      "file_tag": null,
+      "holds_grade": false,
+      "elg_allowed": false,
+      "sme": {},
+      "aliases": ["กิจการร่วมค้า อาร์เอ็มเอ็น", "กิจการร่วมค้า RMN", "ร่วมค้า RMN"]
+    },
+    "JV_RAKDEE": {
+      "legal_name": "กิจการร่วมค้า รักดี",
+      "short": "ร่วมค้า รักดี",
+      "juristic_id": "0993000516095",
+      "members_note": "members and % come only from this job's own contract (skill e-bidding-operation §3c); LEGAL-NAMES.md: RMN + รักดี",
+      "name_tokens": ["กิจการร่วมค้า รักดี", "ร่วมค้า รักดี", "0993000516095"],
+      "name_tokens_note": "no 'JV รักดี' token, same reason as JV_RMN (certificate files '[ JV รักดี ] …')",
+      "file_tag": null,
+      "holds_grade": false,
+      "elg_allowed": false,
+      "sme": {},
+      "aliases": ["กิจการร่วมค้า รักดี", "ร่วมค้า รักดี"]
     }
   },
-  "legacy_entities": ["กิจการร่วมค้า ตักสิลา", "กิจการร่วมค้า RMN", "กิจการร่วมค้า รักดี", "ห้างพันธมิตร บริษัท มนตรีวัฒนา จำกัด ยื่น"],
+  "legacy_entities": ["กิจการร่วมค้า ตักสิลา", "ห้างพันธมิตร บริษัท มนตรีวัฒนา จำกัด ยื่น"],
 
   "plants": {
     "_order_note": "Third-party keywords are checked first, then our plants. A plant that matches nothing is OTHER: the lender comes from the consent letter.",
@@ -164,7 +190,7 @@
 
   "map_header": {"company": "plant_owner_legal_name", "sentence": "จากโรงงานผสม Asphalt Concrete ของ {owner_legal_name}"},
 
-  "entity_token_shadow": {"RMN": ["TAKSILA"]},
+  "entity_token_shadow": {"RMN": ["TAKSILA", "JV_RMN"], "RAKDEE": ["JV_RAKDEE"]},
   "entity_token_shadow_note": "TAKSILA names carry 'RMN' (บริษัท ตักสิลา อาร์เอ็มเอ็น), so RMN tokens are ignored in a file name that already names TAKSILA.",
 
   "rule_dates_note": "Every strict / agency-dependent rule carries effective_from (Buddhist-era date, or null = always) and its source. A rule applies to a job when the job date (card.announced, else card.date) is on or after effective_from. A job with no date gets every rule (safer).",
