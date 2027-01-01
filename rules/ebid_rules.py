@@ -96,10 +96,19 @@ def map_header_owner(plant_label, third_party_legal_name=None):
 
 
 # ------------------------------------------------------------ agency name
+# Marx 2027-01-02 "แก้กฎทั้งหมด": short names beside the table (the rules JSON stays as it is, so its sha256 and the results
+# stored against it keep counting). "กรมทางหลวง(ชนบท) โดย X" is judged by X.
+AGENCY_ABBREV_EXTRA = [
+    {"full_regex": r"^สำนักงานทางหลวงที่\s*([0-9]+)$", "short": "สนง.ทล.{1}"},
+    {"full_regex": r"^สำนักงานทางหลวงชนบท\s*(?!ที่)(?!จังหวัด)(.+)$", "short": "ทช.{1}"},
+]
+_DEPT_PREFIX = re.compile(r"^กรมทางหลวง(?:ชนบท)?\s*โดย\s*")
+
+
 def agency_short(full):
     """Full agency name (as in e-GP / seed) -> (short label, known). Thai digits -> Arabic."""
-    t = re.sub(r"\s+", " ", thai_digits(full or "")).strip()
-    for row in RULES["file_names"]["agency_abbrev"]:
+    t = _DEPT_PREFIX.sub("", re.sub(r"\s+", " ", thai_digits(full or "")).strip())
+    for row in RULES["file_names"]["agency_abbrev"] + AGENCY_ABBREV_EXTRA:
         m = re.match(row["full_regex"], t)
         if m:
             return (row["short"].format(None, *[g.strip() for g in m.groups()]), True)
@@ -295,7 +304,8 @@ def check_envelope(card, names):
     for n in tnames:
         kind = file_kind(n)
         for p in check_filename(n, pid if kind in ("map", "loan") else None):
-            fail.append("%s — %s" % (n, p))
+            # an off-pattern loan-letter name that still carries this project number is a warning, not a stop
+            (warn if kind == "loan" and p.startswith("ไม่ตรงรูปแบบ") and pid in n else fail).append("%s — %s" % (n, p))
         mm = (_MAP_RE if kind == "map" else _LOAN_RE).match(n) if kind in ("map", "loan") else None
         if mm and want_label and mm.group(1).strip() != want_label:
             fail.append("%s — หน่วยงานในชื่อ [%s] ไม่ใช่ของงานนี้ [%s] (เลขโครงการอาจซ้ำข้ามหน่วยงาน)" % (n, mm.group(1), want_label))
@@ -576,7 +586,9 @@ def _c_loan_letter(card, names):
     if not need:
         return _r("not_applicable")
     pid = thai_digits(card.get("id")).strip()
-    hits = [n for n in names if file_kind(n) == "loan" and _LOAN_RE.match(thai_digits(n)) and pid in thai_digits(n)]
+    # new-style name (not the pre-9-Dec "ใบยืมแพล้น_" form) that carries this project number counts, even if the rest is off-pattern
+    hits = [n for n in names if file_kind(n) == "loan" and thai_digits(n).strip().startswith("ใบยืมแพล้น")
+            and not any(re.match(p, n.strip()) for p in RULES["file_names"]["old_patterns"]) and pid in thai_digits(n)]
     if hits:
         return _r("pass", "ดูด้วยตา: ในไฟล์มีหนังสือยินยอม + DBD + รง.4 ของผู้ให้ใช้ และลงนามแล้ว")
     return _r("fail", "แพล้น %r ไม่ใช่ของผู้ยื่น แต่ไม่มีใบยืมแพล้นของงาน %s (ชื่อแบบใหม่)" % (card.get("plant"), pid))
@@ -591,7 +603,8 @@ def _c_doc_fee(card, names):
     if fee == 0:
         return _r("not_applicable")
     out = []
-    notices = [n for n in names if _FEE_NOTICE.search(n)]
+    # the payment-evidence file counts as the notice when the card says the slip is inside the notice (feeSlipEmbedded)
+    notices = [n for n in names if _FEE_NOTICE.search(n) or (card.get("feeSlipEmbedded") is True and _FEE_SLIP.search(n))]
     slips = [n for n in names if _FEE_SLIP.search(n) and not _FEE_NOTICE.search(n)]
     if not notices:
         out.append(("fail", "ขาดใบแจ้งชำระค่าซื้อเอกสาร"))
